@@ -1,0 +1,16 @@
+* text=auto eol=lf
+# byte-exact fixtures: MANIFEST.json hashes them, never convert line endings
+datasets/** -text
+tests/contract/** -text
+
+# Binary files
+*.db binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.svg binary
+*.ico binary
+*.pdf binary
+
+uv.lock -diff

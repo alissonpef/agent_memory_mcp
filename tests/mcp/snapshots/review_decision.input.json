@@ -1,0 +1,81 @@
+{
+  "$defs": {
+    "ReviewPatch": {
+      "properties": {
+        "statement": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Statement"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
+        },
+        "topic": {
+          "anyOf": [
+            {
+              "maxLength": 63,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Topic"
+        }
+      },
+      "title": "ReviewPatch",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "action": {
+      "enum": [
+        "accept",
+        "reject",
+        "edit"
+      ],
+      "title": "Action",
+      "type": "string"
+    },
+    "patch": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReviewPatch"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "review_id": {
+      "title": "Review Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "review_id",
+    "action"
+  ],
+  "title": "review_decisionArguments",
+  "type": "object"
+}

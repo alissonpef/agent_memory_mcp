@@ -1,0 +1,120 @@
+{
+ "agent": "gemini_cli",
+ "format": "gemini-chat-jsonl / gemini-chat-json (legacy)",
+ "source": "[V-src] google-gemini/gemini-cli packages/core/src/services/chatRecordingTypes.ts; docs/formats/gemini_cli.md",
+ "line_types": {
+  "metadata": {
+   "required": [
+    "sessionId",
+    "projectHash"
+   ],
+   "optional": [
+    "startTime",
+    "lastUpdated",
+    "summary",
+    "memoryScratchpad",
+    "directories",
+    "kind"
+   ]
+  },
+  "message/user": {
+   "required": [
+    "id",
+    "timestamp",
+    "type",
+    "content"
+   ],
+   "optional": [
+    "displayContent"
+   ]
+  },
+  "message/gemini": {
+   "required": [
+    "id",
+    "timestamp",
+    "type",
+    "content"
+   ],
+   "optional": [
+    "displayContent",
+    "toolCalls",
+    "thoughts",
+    "tokens",
+    "model"
+   ]
+  },
+  "message/info": {
+   "required": [
+    "id",
+    "timestamp",
+    "type",
+    "content"
+   ],
+   "optional": [
+    "displayContent"
+   ]
+  },
+  "message/error": {
+   "required": [
+    "id",
+    "timestamp",
+    "type",
+    "content"
+   ],
+   "optional": [
+    "displayContent"
+   ]
+  },
+  "message/warning": {
+   "required": [
+    "id",
+    "timestamp",
+    "type",
+    "content"
+   ],
+   "optional": [
+    "displayContent"
+   ]
+  },
+  "$rewindTo": {
+   "required": [
+    "$rewindTo"
+   ],
+   "optional": []
+  },
+  "$patch": {
+   "required": [
+    "$patch"
+   ],
+   "optional": []
+  },
+  "$set": {
+   "required": [
+    "$set"
+   ],
+   "optional": []
+  },
+  "<legacy-json-root>": {
+   "required": [
+    "sessionId",
+    "projectHash",
+    "startTime",
+    "lastUpdated",
+    "messages"
+   ],
+   "optional": [
+    "summary",
+    "memoryScratchpad",
+    "directories",
+    "kind"
+   ]
+  }
+ },
+ "tool_call_required": [
+  "id",
+  "name",
+  "args",
+  "status",
+  "timestamp"
+ ]
+}

@@ -1,0 +1,37 @@
+{
+  "properties": {
+    "around_message_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Around Message Id"
+    },
+    "include_discarded": {
+      "default": false,
+      "title": "Include Discarded",
+      "type": "boolean"
+    },
+    "session_id": {
+      "title": "Session Id",
+      "type": "string"
+    },
+    "window": {
+      "default": 10,
+      "maximum": 40,
+      "minimum": 1,
+      "title": "Window",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "session_id"
+  ],
+  "title": "get_session_contextArguments",
+  "type": "object"
+}

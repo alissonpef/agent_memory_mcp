@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Memkeep{% endblock %}</title>
+  <script src="/static/theme.js?v=1"></script>
+  <link rel="stylesheet" href="/static/app.css?v=9">
+  <script src="/static/htmx.min.js" defer></script>
+  <script src="/static/app.js?v=6" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+  <div class="app-shell">
+    <header class="sidebar">
+      <a class="brand" href="/" aria-label="Memkeep, início"><span class="brand-mark" aria-hidden="true">m<span>.</span></span><span>memkeep<small>Memória de trabalho</small></span></a>
+      <nav aria-label="Navegação principal">
+        <span class="nav-label">EXPLORAR</span>
+        {% for href, label in [('/', 'Visão geral'), ('/search', 'Buscar'), ('/sessions', 'Sessões'), ('/decisions', 'Decisões'), ('/review', 'Revisão')] %}
+        <a href="{{ href }}" {% if request.url.path == href or (href != '/' and request.url.path.startswith(href ~ '/')) %}class="active" aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+        <span class="nav-label nav-label-secondary">GERENCIAR</span>
+        {% for href, label in [('/schedule', 'Tarefas agendadas'), ('/repos', 'Repositórios'), ('/status', 'Saúde do índice')] %}
+        <a href="{{ href }}" {% if request.url.path == href %}class="active" aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+      </nav>
+      <button class="theme-toggle" type="button" data-theme-toggle hidden aria-pressed="false"><span aria-hidden="true" class="theme-symbol">◐</span><span data-theme-label>Tema escuro</span></button>
+      <div class="sidebar-footer"><span class="local-dot"></span> Espaço local <span class="version">v{{ version }}</span></div>
+    </header>
+    <main id="conteudo" tabindex="-1"><div class="page-content">{% block content %}{% endblock %}</div></main>
+  </div>
+</body>
+</html>

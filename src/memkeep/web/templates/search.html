@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Buscar · Memkeep{% endblock %}
+{% block content %}
+<p class="eyebrow">Memória</p><h1>Buscar na memória</h1>
+<p class="page-intro">Pesquise nos históricos dos seus agentes e abra a conversa no ponto encontrado.</p>
+<form class="search-form" data-search-form data-stream-search data-start="{{ 'true' if start else 'false' }}" action="/search" method="get">
+  <label class="field field-wide">O que você procura?<input name="q" value="{{ q }}" placeholder="Ex.: configuração do banco de dados" minlength="2" maxlength="500" required></label>
+  <label class="field">Repositório<select name="repo" hx-get="/ui/branches" hx-target="#branch-select" hx-swap="outerHTML" hx-trigger="change">
+    <option value="__all__" {% if repo == "__all__" %}selected{% endif %}>Todos os repositórios</option>
+    {% for r in repos %}<option value="{{ r.repo_id }}" {% if repo == r.repo_id or repo == r.name %}selected{% endif %}>{{ r.name }}</option>{% endfor %}
+  </select></label>
+  <label class="field" for="branch-select">Branch<select name="branch" id="branch-select"><option value="">Todas as branches</option>{% for b in branches %}<option value="{{ b }}" {% if branch == b %}selected{% endif %}>{{ b }}</option>{% endfor %}</select></label>
+  <label class="field field-limit">Resultados<select name="limit">{% for n in [8, 20, 35, 50] %}<option value="{{ n }}" {% if limit == n %}selected{% endif %}>Até {{ n }}</option>{% endfor %}{% if limit not in [8, 20, 35, 50] and 1 <= limit <= 50 %}<option value="{{ limit }}" selected>Até {{ limit }}</option>{% endif %}</select></label>
+  <label class="field">Tipo de busca<select name="mode"><option value="hybrid" {% if mode == 'hybrid' %}selected{% endif %}>Significado e palavras</option><option value="lexical" {% if mode == 'lexical' %}selected{% endif %}>Somente palavras</option></select></label>
+  <label class="field">Agente<select name="agent"><option value="">Todos os agentes</option>{% for value, label in [('claude_code', 'Claude Code'), ('codex', 'Codex'), ('gemini_cli', 'Gemini CLI'), ('antigravity', 'Antigravity'), ('manual', 'Manual')] %}<option value="{{ value }}" {% if agent == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+  <button type="submit">Buscar</button>
+</form>
+<p class="search-help">Para nomes de arquivos, funções ou mensagens de erro, experimente <strong>Somente palavras</strong>. A busca usa os termos informados; não exige a frase exata.</p>
+<div class="search-progress" id="search-progress" role="status" aria-live="polite" hidden>
+  <div class="progress-track" role="progressbar" aria-label="Etapas concluídas da busca" aria-valuemin="0" aria-valuemax="4" aria-valuenow="0"><span></span></div>
+  <p><span data-progress-label>Preparando a busca.</span> <span data-progress-count>0 de 4 etapas concluídas</span></p>
+</div>
+<div id="results" aria-live="polite">{% include "search_results.html" %}</div>
+{% endblock %}

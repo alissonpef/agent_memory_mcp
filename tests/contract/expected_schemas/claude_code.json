@@ -1,0 +1,232 @@
+{
+ "agent": "claude_code",
+ "format": "claude-jsonl",
+ "observed_versions": "2.1.318-2.1.346",
+ "source": "[V-local] docs/formats/local_report.json; docs/formats/claude_code.md",
+ "whitelist": [
+  "user",
+  "assistant",
+  "system/compact_boundary",
+  "last-prompt",
+  "ai-title",
+  "custom-title",
+  "summary"
+ ],
+ "line_types": {
+  "user": {
+   "required": [
+    "type",
+    "uuid",
+    "parentUuid",
+    "sessionId",
+    "timestamp",
+    "message"
+   ],
+   "optional": [
+    "agentId",
+    "brief",
+    "cwd",
+    "entrypoint",
+    "forkedFrom",
+    "gitBranch",
+    "imagePasteIds",
+    "interruptedByCancel",
+    "isCompactSummary",
+    "isMeta",
+    "isSidechain",
+    "isVisibleInTranscriptOnly",
+    "joinedNoticeLengths",
+    "joinedNoticeOwn",
+    "joinedNoticeRunIds",
+    "mcpCallNotReadOnly",
+    "mcpMeta",
+    "noCommandRan",
+    "origin",
+    "ownNote",
+    "permissionDecision",
+    "permissionMode",
+    "promptId",
+    "promptSource",
+    "queueSkipAttachments",
+    "queueSkipSlashCommands",
+    "queueTranscriptOnly",
+    "refusalRetry",
+    "refusedMessageId",
+    "rowSource",
+    "sandboxed",
+    "sentAtMs",
+    "serverClassifierContext",
+    "slug",
+    "sourceToolAssistantUUID",
+    "sourceToolUseID",
+    "summarizedTurnPromptUuids",
+    "textAuthors",
+    "toolCallEnded",
+    "toolDenialBeforeRun",
+    "toolDenialKind",
+    "toolEndsTurn",
+    "toolLimits",
+    "toolResultFileRefusal",
+    "toolResultRemedy",
+    "toolResultScreened",
+    "toolUseResult",
+    "turnAttributionKey",
+    "turnCompanion",
+    "turnOrigin",
+    "turnPosition",
+    "turnPromptId",
+    "userType",
+    "version"
+   ]
+  },
+  "assistant": {
+   "required": [
+    "type",
+    "uuid",
+    "parentUuid",
+    "sessionId",
+    "timestamp",
+    "message"
+   ],
+   "optional": [
+    "advisorModel",
+    "agentId",
+    "apiBlockIndex",
+    "apiError",
+    "apiErrorParams",
+    "apiErrorStatus",
+    "apiErrorType",
+    "attributionAgent",
+    "attributionMcpServer",
+    "attributionMcpTool",
+    "attributionSkill",
+    "cwd",
+    "effort",
+    "entrypoint",
+    "error",
+    "failedResponseHadNoToolCall",
+    "forkedFrom",
+    "gitBranch",
+    "isApiErrorMessage",
+    "isSidechain",
+    "madeBy",
+    "perTurnEffort",
+    "promptCacheRequested",
+    "quotaLimits",
+    "requestId",
+    "requestRef",
+    "requestSessionId",
+    "requestedModel",
+    "serverClassifierRequest",
+    "slug",
+    "staysIfReplyIsCut",
+    "supersedesLimitRefusals",
+    "thinkingDisplay",
+    "thinkingDurationMs",
+    "toolInputStreamMs",
+    "toolLimits",
+    "userType",
+    "version",
+    "wireIngestContext",
+    "wireToolInputs"
+   ]
+  },
+  "system/compact_boundary": {
+   "required": [
+    "type",
+    "subtype",
+    "uuid",
+    "parentUuid",
+    "logicalParentUuid",
+    "sessionId",
+    "timestamp"
+   ],
+   "optional": [
+    "compactMetadata",
+    "content",
+    "cwd",
+    "entrypoint",
+    "forkedFrom",
+    "gitBranch",
+    "isSidechain",
+    "level",
+    "slug",
+    "userType",
+    "version"
+   ]
+  },
+  "last-prompt": {
+   "required": [
+    "type",
+    "leafUuid"
+   ],
+   "optional": [
+    "lastPrompt",
+    "sessionId"
+   ]
+  },
+  "ai-title": {
+   "required": [
+    "type",
+    "aiTitle"
+   ],
+   "optional": [
+    "sessionId"
+   ]
+  },
+  "custom-title": {
+   "required": [
+    "type",
+    "customTitle"
+   ],
+   "optional": [
+    "sessionId"
+   ]
+  },
+  "attachment": {
+   "required": [
+    "type",
+    "uuid",
+    "parentUuid"
+   ],
+   "optional": [
+    "agentId",
+    "attachment",
+    "cwd",
+    "entrypoint",
+    "forkedFrom",
+    "gitBranch",
+    "isSidechain",
+    "rendered",
+    "renderedBesideToolResult",
+    "renderedInHumanTurn",
+    "renderedRole",
+    "sessionId",
+    "slug",
+    "timestamp",
+    "toolLimits",
+    "userType",
+    "version"
+   ]
+  },
+  "fork-context-ref": {
+   "required": [
+    "type",
+    "parentSessionId",
+    "parentLastUuid"
+   ],
+   "optional": [
+    "agentId",
+    "contextLength"
+   ]
+  },
+  "summary": {
+   "required": [
+    "type",
+    "summary",
+    "leafUuid"
+   ],
+   "optional": []
+  }
+ }
+}

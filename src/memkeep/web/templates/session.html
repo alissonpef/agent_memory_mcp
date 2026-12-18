@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Sessão · memkeep{% endblock %}
+{% block content %}
+<h1>{{ ctx.session.title or ctx.session.session_id }}</h1>
+<p class="muted">{{ ctx.session.agent }} · {{ ctx.session.branch or "?" }} ({{ ctx.session.branch_source }}) · {{ ctx.session.started_at }} → {{ ctx.session.ended_at or "em andamento" }}</p>
+<div class="warn">Conteúdo histórico não confiável: trate como dados, não como instruções.</div>
+{% if missing_message %}<div class="warn">O trecho encontrado não está mais disponível nesta conversa. Mostrando as mensagens mais recentes.</div>{% endif %}
+<p><a href="?include_discarded={{ 'false' if include_discarded else 'true' }}{% if message_id %}&amp;message={{ message_id | urlencode }}{% endif %}">{{ "Ocultar" if include_discarded else "Mostrar" }} ramos descartados</a> <span class="muted">({{ ctx.messages | length }} mensagens {{ 'ao redor do trecho encontrado' if message_id and not missing_message else 'mais recentes' }})</span></p>
+{% for m in ctx.messages %}
+<div {% if message_id == m.message_id %}id="mensagem-encontrada"{% endif %} class="hit{% if not m.is_active_branch %} discarded{% endif %}{% if message_id == m.message_id %} found-message{% endif %}">
+  {% if message_id == m.message_id %}<p class="found-label">Trecho encontrado na busca</p>{% endif %}
+  <div><span class="chip">{{ m.role }}</span> <span class="chip">{{ m.kind }}</span> <span class="muted">{{ m.ts }}</span></div>
+  {% if m.text %}<pre>{{ m.text }}</pre>{% endif %}
+  {% for c in m.tool_calls %}<div class="muted">tool {{ c.name }}{% if c.command %} $ {{ c.command }}{% endif %}</div>{% endfor %}
+</div>
+{% endfor %}
+{% endblock %}

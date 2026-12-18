@@ -1,0 +1,113 @@
+{
+ "agent": "antigravity",
+ "format": "agy-transcript-jsonl",
+ "source": "[V-local] docs/formats/antigravity.md",
+ "line_types": {
+  "CHECKPOINT": {
+   "required": [
+    "type",
+    "step_index",
+    "created_at",
+    "source"
+   ],
+   "optional": [
+    "cache_read_tokens",
+    "content",
+    "input_tokens",
+    "output_tokens",
+    "status"
+   ]
+  },
+  "EPHEMERAL_MESSAGE": {
+   "required": [
+    "type",
+    "step_index",
+    "created_at",
+    "source"
+   ],
+   "optional": [
+    "content",
+    "status"
+   ]
+  },
+  "ERROR_MESSAGE": {
+   "required": [
+    "type",
+    "step_index",
+    "created_at",
+    "source"
+   ],
+   "optional": [
+    "content",
+    "error",
+    "status"
+   ]
+  },
+  "GENERIC": {
+   "required": [
+    "type",
+    "step_index",
+    "created_at",
+    "source"
+   ],
+   "optional": [
+    "content",
+    "error",
+    "exit_code",
+    "media",
+    "status"
+   ]
+  },
+  "PLANNER_RESPONSE": {
+   "required": [
+    "type",
+    "step_index",
+    "created_at",
+    "source"
+   ],
+   "optional": [
+    "cache_read_tokens",
+    "content",
+    "error",
+    "input_tokens",
+    "model",
+    "output_tokens",
+    "status",
+    "thinking",
+    "tool_calls"
+   ]
+  },
+  "SYSTEM_MESSAGE": {
+   "required": [
+    "type",
+    "step_index",
+    "created_at",
+    "source"
+   ],
+   "optional": [
+    "content",
+    "status"
+   ]
+  },
+  "USER_INPUT": {
+   "required": [
+    "type",
+    "step_index",
+    "created_at",
+    "source"
+   ],
+   "optional": [
+    "content",
+    "media",
+    "status"
+   ]
+  }
+ },
+ "sqlite": {
+  "conversation_summaries": [
+   "conversation_id",
+   "title",
+   "workspace_uris"
+  ]
+ }
+}

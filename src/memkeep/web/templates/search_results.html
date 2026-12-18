@@ -1,0 +1,20 @@
+{% if error %}<div class="err">{{ error }}</div>{% endif %}
+{% if result %}
+<div class="results-heading"><h2>{{ result.hits | length }} {{ 'resultado exibido' if result.hits | length == 1 else 'resultados exibidos' }}</h2><p>{{ result.resolved_repo.name if result.resolved_repo else "Todos os repositórios" }}{% if result.resolved_repo and result.resolved_repo.branch_filter %} · {{ result.resolved_repo.branch_filter }}{% endif %} · Limite: {{ limit }}{% if result.degraded %} · Busca com recursos limitados{% endif %}</p></div>
+{% for w in result.warnings %}
+{% if w != 'rerank_skipped_over_budget' %}<div class="warn">{% if w == 'reranker_unavailable' %}A etapa adicional de ordenação está indisponível.{% elif w.startswith('dense_unavailable') %}A busca por significado está indisponível. Estes resultados usam palavras-chave.{% elif w == 'dense_index_incomplete' %}A indexação para busca por significado ainda não terminou; alguns resultados podem estar ausentes.{% else %}{{ w }}{% endif %}</div>{% endif %}
+{% endfor %}
+{% for h in result.hits %}
+<article class="hit search-hit">
+  <div class="hit-meta">{% if h.repo_id %}<span class="chip">{{ repo_names.get(h.repo_id, h.repo_id) }}</span>{% endif %}<span class="chip">{{ 'Decisão' if h.kind == 'decision' else 'Conversa' }}</span>{% if h.status %}<span class="chip">{{ {'active': 'Vigente', 'superseded': 'Substituída', 'retracted': 'Retirada', 'pending_review': 'Em revisão'}.get(h.status, h.status) }}</span>{% endif %}</div>
+  <h3>{{ h.title or ('Decisão registrada' if h.kind == 'decision' else 'Trecho da conversa') }}</h3>
+  <pre>{{ h.snippet }}</pre>
+  <div class="search-hit-footer"><span>{{ {'claude_code': 'Claude Code', 'codex': 'Codex', 'gemini_cli': 'Gemini CLI', 'antigravity': 'Antigravity', 'manual': 'Manual'}.get(h.agent, h.agent or 'Agente não informado') }}{% if h.branch %} · {{ h.branch }}{% endif %}{% if h.ts %} · {{ h.ts.strftime('%d/%m/%Y %H:%M') }} UTC{% endif %}</span>
+    {% if h.kind == 'decision' %}<a href="/decisions/{{ h.id | urlencode }}">Ver histórico da decisão →</a>{% elif h.session_id and h.message_ids %}<a href="/sessions/{{ h.session_id | urlencode }}?message={{ h.message_ids[0] | urlencode }}#mensagem-encontrada">Abrir trecho na conversa →</a>{% elif h.session_id %}<a href="/sessions/{{ h.session_id | urlencode }}">Abrir conversa →</a>{% endif %}</div>
+</article>
+{% else %}
+<p class="empty">Nenhum resultado encontrado. Tente outros termos ou amplie os filtros.</p>
+{% endfor %}
+{% elif not error and not q %}
+<div class="search-empty"><strong>Comece por uma pergunta ou assunto</strong><p>Pesquise por palavras, decisões ou detalhes que você lembra. Use os filtros para limitar a busca a um projeto ou branch.</p></div>
+{% endif %}

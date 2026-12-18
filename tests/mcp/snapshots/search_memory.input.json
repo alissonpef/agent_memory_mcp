@@ -1,0 +1,162 @@
+{
+  "properties": {
+    "agents": {
+      "anyOf": [
+        {
+          "items": {
+            "enum": [
+              "claude_code",
+              "codex",
+              "gemini_cli",
+              "antigravity",
+              "manual"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Agents"
+    },
+    "branch": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "null = todas; \"@current\" = branch atual do cwd",
+      "title": "Branch"
+    },
+    "cwd": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Cwd"
+    },
+    "include_discarded": {
+      "default": false,
+      "title": "Include Discarded",
+      "type": "boolean"
+    },
+    "include_sidechains": {
+      "default": false,
+      "title": "Include Sidechains",
+      "type": "boolean"
+    },
+    "include_superseded": {
+      "default": false,
+      "title": "Include Superseded",
+      "type": "boolean"
+    },
+    "kinds": {
+      "anyOf": [
+        {
+          "items": {
+            "enum": [
+              "chunk",
+              "decision"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Kinds"
+    },
+    "limit": {
+      "default": 8,
+      "maximum": 50,
+      "minimum": 1,
+      "title": "Limit",
+      "type": "integer"
+    },
+    "mode": {
+      "default": "hybrid",
+      "enum": [
+        "hybrid",
+        "lexical",
+        "semantic"
+      ],
+      "title": "Mode",
+      "type": "string"
+    },
+    "query": {
+      "maxLength": 500,
+      "minLength": 2,
+      "title": "Query",
+      "type": "string"
+    },
+    "repo": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "repo_id, nome ou caminho; null = inferir do cwd",
+      "title": "Repo"
+    },
+    "rerank": {
+      "default": "auto",
+      "enum": [
+        "auto",
+        "on",
+        "off"
+      ],
+      "title": "Rerank",
+      "type": "string"
+    },
+    "since": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Since"
+    },
+    "until": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Until"
+    }
+  },
+  "required": [
+    "query"
+  ],
+  "title": "search_memoryArguments",
+  "type": "object"
+}

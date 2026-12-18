@@ -1,0 +1,38 @@
+name: eval-nightly
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "smoke or full"
+        default: "full"
+
+permissions:
+  contents: read
+
+jobs:
+  full-eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      ANONYMIZED_TELEMETRY: "False"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --locked --extra llm --extra eval --extra ml
+      - name: Full retrieval/redaction/handoff eval (synthetic data only)
+        run: >
+          uv run memkeep eval all --dataset datasets/synthetic/v1
+          --profile ${{ inputs.profile }} --mlflow sqlite:///mlruns.db
+          --report eval-${{ inputs.profile }}.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-${{ inputs.profile }}
+          path: |
+            eval-${{ inputs.profile }}.json
+            mlruns.db

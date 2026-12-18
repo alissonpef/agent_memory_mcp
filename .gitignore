@@ -1,0 +1,45 @@
+# Python / uv
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+build/
+dist/
+
+# Tool caches
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+.hypothesis/
+
+# Coverage
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Local environment
+.env
+.env.*
+!.env.example
+
+# Data and runtime outputs
+data/
+models/
+artifacts/
+runs/
+mlruns/
+mlruns.db
+mlartifacts/
+logs/
+.deepeval/
+.local/
+.tmp/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+!datasets/synthetic/**/*.db
+
+# Local agent links
+.claude/skills

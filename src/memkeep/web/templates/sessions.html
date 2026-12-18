@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Sessões · memkeep{% endblock %}
+{% block content %}
+<h1>Sessões</h1>
+<form action="/sessions" method="get">
+  <select aria-label="Repositório" name="repo" hx-get="/ui/branches" hx-target="#branch-select" hx-swap="outerHTML" hx-trigger="change">
+    <option value="">escolha um repositório…</option>
+    {% for r in repos %}
+    <option value="{{ r.repo_id }}" {% if repo == r.repo_id or repo == r.name %}selected{% endif %}>{{ r.name }} ({{ r.sessions }})</option>
+    {% endfor %}
+  </select>
+  <select aria-label="Branch" name="branch" id="branch-select">
+    <option value="">todas as branches</option>
+    {% for b in branches %}
+    <option value="{{ b }}" {% if branch == b %}selected{% endif %}>{{ b }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit">Filtrar</button>
+</form>
+{% if error %}<div class="err">{{ error }}</div>{% endif %}
+{% if not out and not error %}
+<p class="muted">Escolha um repositório:</p>
+<ul>{% for r in repos %}<li><a href="/sessions?repo={{ r.repo_id | urlencode }}">{{ r.name }}</a> <span class="muted">({{ r.sessions }} sessões)</span></li>{% endfor %}</ul>
+{% endif %}
+{% if out %}
+<div class="table-wrap"><table>
+  <tr><th>Sessão</th><th>Agente</th><th>Branch</th><th>Início</th><th>Mensagens</th></tr>
+  {% for s in out.sessions %}
+  <tr><td><a href="/sessions/{{ s.session_id | urlencode }}">{{ s.title or s.session_id }}</a></td><td>{{ s.agent }}</td><td>{{ s.branch or "?" }}</td><td class="muted">{{ s.started_at }}</td><td>{{ s.active_messages }} ativas / {{ s.discarded_messages }} descartadas</td></tr>
+  {% endfor %}
+</table></div>
+{% endif %}
+{% endblock %}

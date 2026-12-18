@@ -1,0 +1,50 @@
+# Demo stack. Only the synthetic dataset is mounted: no real agent history ever enters a container.
+#   docker compose -f docker/compose.yaml --profile demo up --build
+#   docker compose -f docker/compose.yaml --profile llm up   # adds a local Ollama
+services:
+  demo:
+    profiles: ["demo"]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        memkeep seed-demo --dataset /datasets --embedder fake &&
+        exec memkeep serve --no-watch --embedder fake --homes /datasets/homes
+    environment:
+      MEMKEEP_DATA_DIR: /data
+    volumes:
+      - ../datasets/synthetic/v1:/datasets:ro
+      - memkeep-data:/data
+    ports:
+      # published on the host's loopback only (RNF-16)
+      - "127.0.0.1:8765:8765"
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+
+  mlflow:
+    profiles: ["demo", "eval"]
+    image: ghcr.io/mlflow/mlflow:v3.18.1
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlflow/mlruns.db
+      --default-artifact-root /mlflow/artifacts
+    volumes:
+      - ../mlruns.db:/mlflow/mlruns.db
+    ports:
+      - "127.0.0.1:5000:5000"
+
+  ollama:
+    profiles: ["llm"]
+    image: ollama/ollama:latest
+    volumes:
+      - ollama-models:/root/.ollama
+    ports:
+      - "127.0.0.1:11434:11434"
+
+volumes:
+  memkeep-data:
+  ollama-models:

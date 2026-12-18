@@ -1,0 +1,109 @@
+{
+  "properties": {
+    "branch": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": "@current",
+      "title": "Branch"
+    },
+    "cwd": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Cwd"
+    },
+    "format": {
+      "default": "both",
+      "enum": [
+        "markdown",
+        "json",
+        "both"
+      ],
+      "title": "Format",
+      "type": "string"
+    },
+    "from_agents": {
+      "anyOf": [
+        {
+          "items": {
+            "enum": [
+              "claude_code",
+              "codex",
+              "gemini_cli",
+              "antigravity"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "From Agents"
+    },
+    "lookback_sessions": {
+      "default": 3,
+      "maximum": 10,
+      "minimum": 1,
+      "title": "Lookback Sessions",
+      "type": "integer"
+    },
+    "max_tokens": {
+      "default": 4000,
+      "maximum": 8000,
+      "minimum": 500,
+      "title": "Max Tokens",
+      "type": "integer"
+    },
+    "repo": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Repo"
+    },
+    "session_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "força a sessão-base; null = última sessão ativa do repo/branch",
+      "title": "Session Id"
+    },
+    "summary_mode": {
+      "default": "extractive",
+      "enum": [
+        "extractive",
+        "llm"
+      ],
+      "title": "Summary Mode",
+      "type": "string"
+    }
+  },
+  "title": "get_handoffArguments",
+  "type": "object"
+}

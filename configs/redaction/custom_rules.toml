@@ -1,0 +1,140 @@
+# memkeep custom redaction rules (Apache-2.0). Same schema as gitleaks_rules.toml.
+# They cover formats that upstream rules miss in transcript text: connection strings,
+# .env assignments, truncated PEM blocks and service tokens whose upstream rule needs
+# a context keyword that tool output often lacks.
+
+[[rules]]
+id = "pem-private-key"
+# Also matches a PEM block cut by tool-output truncation (no END line).
+regex = '''-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----(?:[\s\\rn]*[A-Za-z0-9+/=:,\-]+){1,200}(?:[\s\\rn]*-----END[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----)?'''
+keywords = ["-----begin"]
+precision = "high"
+
+[[rules]]
+id = "db-connection-url"
+regex = '''(?i)\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqps?|mssql|sqlserver|clickhouse|cockroachdb)(?:\+[a-z0-9]+)?://[^\s:/@'"`]+:([^\s@/'"`]{3,})@'''
+secret_group = 1
+keywords = ["://"]
+precision = "high"
+[[rules.allowlists]]
+regex_target = "secret"
+regexes = ['''^(?:\*+|x{3,}|<[^>]*>|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|password|passwd|changeme|\[REDACTED[^\]]*\])$''']
+stopwords = []
+
+[[rules]]
+id = "url-basic-auth"
+regex = '''(?i)\bhttps?://[^\s:/@'"`]+:([^\s@/'"`]{3,})@[^\s/'"`]+'''
+secret_group = 1
+keywords = ["://"]
+precision = "high"
+[[rules.allowlists]]
+regex_target = "secret"
+regexes = ['''^(?:\*+|x{3,}|<[^>]*>|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|password|\[REDACTED[^\]]*\])$''']
+stopwords = []
+
+[[rules]]
+id = "dotenv-secret-assignment"
+regex = '''(?m)(?:^|[\s;'"`]|\\n)(?:export\s+)?[A-Za-z][A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIALS?|AUTH|SIGNATURE)[A-Za-z0-9_]*\s*=\s*['"]?([^\s'"#\\]{8,})'''
+secret_group = 1
+entropy = 3.0
+keywords = ["key", "token", "secret", "password", "passwd", "pwd", "credential", "auth", "signature"]
+precision = "low"
+[[rules.allowlists]]
+regex_target = "secret"
+regexes = ['''^(?:\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|<[^>]*>|\*+|x{3,}|changeme|true|false|null|none|\[REDACTED.*)$''', '''^[A-Za-z_./-]+$''']
+stopwords = []
+
+[[rules]]
+id = "azure-connection-string-key"
+regex = '''(?i)(?:AccountKey|SharedAccessKey|SharedAccessSignature|sig)=([A-Za-z0-9+/%]{30,}={0,2})'''
+secret_group = 1
+entropy = 3.5
+keywords = ["accountkey", "sharedaccesskey", "sharedaccesssignature", "sig="]
+precision = "high"
+
+[[rules]]
+id = "aws-secret-access-key"
+regex = '''(?i)aws.{0,25}(?:secret|private).{0,25}?['"=:\s]{1,5}([A-Za-z0-9/+=]{40})(?:[^A-Za-z0-9/+=]|$)'''
+secret_group = 1
+entropy = 4.0
+keywords = ["aws"]
+precision = "high"
+
+[[rules]]
+id = "anthropic-key-relaxed"
+regex = '''\b(sk-ant-(?:api|admin)\d{2}-[A-Za-z0-9_\-]{32,})'''
+secret_group = 1
+keywords = ["sk-ant-"]
+precision = "high"
+
+[[rules]]
+id = "openai-key-relaxed"
+regex = '''\b(sk-(?:proj|svcacct|admin)-[A-Za-z0-9_\-]{40,})'''
+secret_group = 1
+keywords = ["sk-proj-", "sk-svcacct-", "sk-admin-"]
+precision = "high"
+
+[[rules]]
+id = "discord-bot-token"
+regex = '''\b([MNO][A-Za-z0-9_-]{23,27}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,40})\b'''
+secret_group = 1
+entropy = 3.5
+keywords = []
+precision = "high"
+
+[[rules]]
+id = "telegram-bot-token-relaxed"
+regex = '''\b(\d{8,10}:AA[A-Za-z0-9_-]{33})(?:[^A-Za-z0-9_-]|$)'''
+secret_group = 1
+keywords = [":aa"]
+precision = "high"
+
+[[rules]]
+id = "twilio-api-key-relaxed"
+regex = '''\b(SK[0-9a-f]{32})\b'''
+secret_group = 1
+entropy = 3.0
+keywords = ["sk"]
+precision = "high"
+
+[[rules]]
+id = "sendgrid-key-relaxed"
+regex = '''\b(SG\.[A-Za-z0-9_-]{16,32}\.[A-Za-z0-9_-]{30,50})'''
+secret_group = 1
+keywords = ["sg."]
+precision = "high"
+
+[[rules]]
+id = "npm-token-relaxed"
+regex = '''(?i)(?:_authToken\s*=\s*|\b)(npm_[A-Za-z0-9]{36})\b'''
+secret_group = 1
+keywords = ["npm_"]
+precision = "high"
+
+[[rules]]
+id = "pypi-token-relaxed"
+regex = '''\b(pypi-[A-Za-z0-9_-]{50,})'''
+secret_group = 1
+keywords = ["pypi-"]
+precision = "high"
+
+[[rules]]
+id = "stripe-secret-relaxed"
+regex = '''\b((?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,99})\b'''
+secret_group = 1
+keywords = ["sk_live_", "sk_test_", "rk_live_", "rk_test_"]
+precision = "high"
+
+[[rules]]
+id = "google-api-key-relaxed"
+regex = '''\b(AIza[0-9A-Za-z_\-]{35})(?:[^0-9A-Za-z_\-]|$)'''
+secret_group = 1
+keywords = ["aiza"]
+precision = "high"
+
+[[rules]]
+id = "jwt-relaxed"
+regex = '''\b(eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})'''
+secret_group = 1
+keywords = ["eyj"]
+precision = "high"

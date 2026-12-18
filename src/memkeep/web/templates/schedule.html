@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}Tarefas agendadas · Memkeep{% endblock %}
+{% block content %}
+<div class="schedule-page">
+  <h1>Tarefas agendadas</h1>
+  <p class="page-intro">Programe um agente para continuar uma conversa no horário que você escolher.</p>
+  {% if error %}<div class="err" role="alert">{{ error }}</div>{% endif %}
+  {% if not available %}<p class="warn">O agendamento está indisponível neste serviço.</p>{% endif %}
+  {% if not projects %}<p class="empty">Ainda não há conversas indexadas do Codex, Claude Code ou Antigravity.</p>{% endif %}
+
+  <form class="schedule-form" id="schedule-form" action="/schedule" method="post"
+        data-available="{{ 'yes' if available else 'no' }}">
+    <fieldset>
+      <legend>Conversa</legend>
+      <div class="schedule-fields">
+        <label class="field">Projeto
+          <select name="project" required>
+            <option value="">Selecione o projeto</option>
+            {% for key, project in projects.items() %}
+              <option value="{{ key }}">{{ project.name }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="field">Agente
+          <select name="agent" required disabled><option value="">Selecione o projeto primeiro</option></select>
+        </label>
+        <label class="field schedule-full">Conversa
+          <select name="session_id" required disabled><option value="">Selecione o agente primeiro</option></select>
+        </label>
+        <p class="schedule-help schedule-full" id="schedule-source-note" role="status"></p>
+        <p class="schedule-help schedule-full" id="schedule-agy-note" hidden>
+          Se o agy não reconhecer uma conversa do editor, confira a aba Other de
+          <a href="https://antigravity.google/docs/cli/commands/resume/#importing-from-the-antigravity-app">/resume na CLI</a>.
+        </p>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Instrução</legend>
+      <label class="field">O que o agente deve fazer?
+        <textarea name="prompt" rows="5" maxlength="30000" required placeholder="Ex.: Revise as alterações da última sessão e corrija os testes que falharam.">{{ draft.get('prompt', '') }}</textarea>
+      </label>
+    </fieldset>
+    <fieldset>
+      <legend>Execução</legend>
+      <div class="schedule-fields">
+        <label class="field">Modelo
+          <select name="model" aria-describedby="schedule-model-note" disabled><option value="">Padrão da conversa</option></select>
+        </label>
+        <label class="field">Esforço de raciocínio
+          <select name="effort" disabled><option value="">Padrão do modelo</option></select>
+        </label>
+        <p class="schedule-help schedule-full" id="schedule-model-note" role="status"></p>
+        <label class="field">Permissões
+          <select name="permission" aria-describedby="schedule-permission-note" disabled><option value="default">Configuração do agente</option></select>
+          <small id="schedule-permission-note" class="schedule-help"></small>
+        </label>
+        <label class="field">Data e hora
+          <input type="datetime-local" name="run_at" value="{{ draft.get('run_at', '') }}" required>
+          <small class="schedule-help">Horário local da máquina que roda o Memkeep.</small>
+        </label>
+      </div>
+    </fieldset>
+    <div class="schedule-actions">
+      <button type="submit" disabled>Agendar tarefa</button>
+      <p class="schedule-help">Mantenha a máquina e o Memkeep ligados no horário.</p>
+    </div>
+    <noscript><p class="warn">Ative o JavaScript para escolher a conversa e consultar os modelos do agente.</p></noscript>
+  </form>
+
+  <h2>Suas tarefas</h2>
+  {% for project, tasks in task_groups.items() %}
+    <section class="schedule-history">
+      <h3>{{ project }}</h3>
+      {% for task in tasks %}
+      <article class="hit">
+        <div class="hit-meta"><span class="chip">{{ task.status }}</span><span class="chip">{{ agents.get(task.agent, task.agent) }}</span></div>
+        <h4>{{ task.title }}</h4>
+        <p class="muted"><time data-local-time datetime="{{ task.run_at }}">{{ task.run_at }}</time> · {{ task.model or 'Modelo padrão' }}{% if task.effort %} · {{ efforts.get(task.effort, task.effort) }}{% endif %}</p>
+        <details>
+          <summary>Ver instrução e resultado</summary>
+          <pre>{{ task.prompt }}</pre>
+          {% if task.result %}<pre>{{ task.result }}</pre>{% endif %}
+        </details>
+        {% if task.status == 'agendada' %}
+          <form action="/schedule/{{ task.id }}/cancel" method="post">
+            <button class="secondary" type="submit">Cancelar tarefa</button>
+          </form>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </section>
+  {% else %}
+    <p class="empty">Nenhuma tarefa agendada ainda.</p>
+  {% endfor %}
+</div>
+<script id="schedule-data" type="application/json">{{ {
+  'projects': projects, 'agents': agents, 'available': availability, 'efforts': efforts,
+  'draft': {'project': draft.get('project'), 'agent': draft.get('agent'), 'session_id': draft.get('session_id'),
+            'model': draft.get('model'), 'effort': draft.get('effort'), 'permission': draft.get('permission')}
+} | tojson }}</script>
+<script src="/static/schedule.js?v=2" defer></script>
+{% endblock %}

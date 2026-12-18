@@ -1,0 +1,163 @@
+{
+ "agent": "codex",
+ "format": "codex-rollout-jsonl",
+ "source": "[V-src] openai/codex codex-rs/history/src/lib.rs (RolloutLine/RolloutItem), protocol.rs; docs/formats/codex.md",
+ "line_types": {
+  "session_meta": {
+   "required": [
+    "timestamp",
+    "type",
+    "payload"
+   ],
+   "optional": [
+    "ordinal"
+   ]
+  },
+  "response_item/message": {
+   "required": [
+    "timestamp",
+    "type",
+    "payload"
+   ],
+   "optional": [
+    "ordinal",
+    "metadata"
+   ]
+  },
+  "response_item/function_call": {
+   "required": [
+    "timestamp",
+    "type",
+    "payload"
+   ],
+   "optional": [
+    "ordinal",
+    "metadata"
+   ]
+  },
+  "response_item/function_call_output": {
+   "required": [
+    "timestamp",
+    "type",
+    "payload"
+   ],
+   "optional": [
+    "ordinal",
+    "metadata"
+   ]
+  },
+  "response_item/custom_tool_call": {
+   "required": [
+    "timestamp",
+    "type",
+    "payload"
+   ],
+   "optional": [
+    "ordinal",
+    "metadata"
+   ]
+  },
+  "response_item/custom_tool_call_output": {
+   "required": [
+    "timestamp",
+    "type",
+    "payload"
+   ],
+   "optional": [
+    "ordinal",
+    "metadata"
+   ]
+  },
+  "response_item/reasoning": {
+   "required": [
+    "timestamp",
+    "type",
+    "payload"
+   ],
+   "optional": [
+    "ordinal",
+    "metadata"
+   ]
+  },
+  "event_msg/user_message": {
+   "required": [
+    "timestamp",
+    "type",
+    "payload"
+   ],
+   "optional": [
+    "ordinal",
+    "metadata"
+   ]
+  },
+  "event_msg/agent_message": {
+   "required": [
+    "timestamp",
+    "type",
+    "payload"
+   ],
+   "optional": [
+    "ordinal",
+    "metadata"
+   ]
+  },
+  "event_msg/thread_rolled_back": {
+   "required": [
+    "timestamp",
+    "type",
+    "payload"
+   ],
+   "optional": [
+    "ordinal",
+    "metadata"
+   ]
+  },
+  "turn_context": {
+   "required": [
+    "timestamp",
+    "type",
+    "payload"
+   ],
+   "optional": [
+    "ordinal"
+   ]
+  },
+  "compacted": {
+   "required": [
+    "timestamp",
+    "type",
+    "payload"
+   ],
+   "optional": [
+    "ordinal"
+   ]
+  }
+ },
+ "payload_required": {
+  "session_meta": [
+   "id",
+   "timestamp",
+   "cwd",
+   "cli_version"
+  ],
+  "response_item/message": [
+   "role",
+   "content"
+  ],
+  "response_item/function_call": [
+   "name",
+   "arguments",
+   "call_id"
+  ],
+  "response_item/function_call_output": [
+   "call_id",
+   "output"
+  ],
+  "event_msg/thread_rolled_back": [
+   "num_turns"
+  ],
+  "compacted": [
+   "message"
+  ]
+ }
+}

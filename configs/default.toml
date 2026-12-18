@@ -1,0 +1,58 @@
+# memkeep default configuration. Mirrors the defaults in src/memkeep/config.py
+# (tests/unit/test_config.py keeps both in sync). Copy to the user config file
+# (`memkeep doctor` prints its path) and change only what you need.
+
+[server]
+host = "127.0.0.1"
+port = 8765
+
+[sources]
+claude_code = true
+codex = true
+gemini_cli = true
+antigravity = true           # v1: contract validated on 200 real conversations (D-031)
+extra_roots = []
+poll_interval_s = 60
+debounce_s = 2
+
+[ingest]
+index_thinking = false
+max_tool_result_chars = 4000
+chunk_max_tokens = 450       # e5-small: 512-token limit
+
+live_session_idle_min = 30
+
+[embedding]
+provider = "sentence_transformers"   # "ollama" | "fake"
+model = "intfloat/multilingual-e5-small"
+device = "auto"
+batch_size = 8                       # encode batch (CPU: faster and lighter than 32, D-030)
+
+[search]
+rrf_k = 60
+w_lex = 1.0
+w_dense = 1.0
+n_lex = 50
+n_dense = 50
+rerank = "auto"
+rerank_model = "BAAI/bge-reranker-v2-m3"
+rerank_top_m = 20
+rerank_budget_ms = 1200
+
+[llm]
+provider = "ollama"          # "gemini" requires allow_cloud_llm on the repo
+ollama_base_url = "http://127.0.0.1:11434"
+ollama_model = "qwen2.5:7b-instruct"   # chosen by the L1 eval (D-040)
+gemini_model = "gemini-3.5-flash-lite"
+gemini_fallback_model = "gemini-3.1-flash-lite"
+gemini_rpm = 8               # this app's slice of the project quota (15 RPM total)
+gemini_rpd = 250             # this app's slice (500 RPD total)
+gemini_tpm = 120000          # this app's slice (250K TPM total)
+
+[log]
+level = "INFO"             # DEBUG | INFO | WARNING | ERROR
+json_format = true         # one JSON object per line; never any transcript content
+
+[privacy]
+offline = false
+default_repo_confidential = true

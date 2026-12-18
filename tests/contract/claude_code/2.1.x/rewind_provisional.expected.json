@@ -1,0 +1,9 @@
+{
+ "source": "datasets/synthetic/v1 (session 86e5e6f0, feature rewind), anonymized with scripts/anonymize_fixture.py",
+ "provisional": true,
+ "discarded_uuids": [
+  "1b8f1e01-d932-489e-85af-6b7f17bad9b0",
+  "2553663f-a5f9-43df-b5a2-749c58554d1c"
+ ],
+ "last_prompt_leaf": "e5b1d53a-d962-4678-959d-c4167e017cd0"
+}

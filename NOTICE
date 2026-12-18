@@ -1,0 +1,18 @@
+memkeep
+Copyright 2026 alissonpef
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party material included in this repository:
+
+* configs/redaction/gitleaks_rules.toml is derived from the default rule set of
+  gitleaks (https://github.com/gitleaks/gitleaks), Copyright (c) 2019 Zachary Rice,
+  licensed under the MIT License. Rules were translated from Go RE2 syntax to
+  Python `re` syntax; see configs/redaction/INCOMPATIBLE.md for omitted rules.
+
+* Secret detection also uses detect-secrets (https://github.com/Yelp/detect-secrets),
+  Copyright (c) 2018 Yelp, Inc., licensed under the Apache License, Version 2.0,
+  as a runtime dependency (not vendored).
+
+* src/memkeep/web/static/htmx.min.js is htmx (https://htmx.org),
+  licensed under the Zero-Clause BSD License (0BSD).

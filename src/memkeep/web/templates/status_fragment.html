@@ -1,0 +1,40 @@
+<section class="health-overview" aria-label="Estado do serviço">
+  <div class="health-indicator {{ 'health-indicator-warning' if status.daemon != 'up' or status.files_error else '' }}" aria-hidden="true"></div>
+  <div>
+    <p class="health-label">SERVIÇO LOCAL</p>
+    <h2>{% if status.daemon != 'up' %}Funcionamento limitado{% elif status.files_error %}Em funcionamento, com arquivos que precisam de atenção{% else %}Em funcionamento{% endif %}</h2>
+    <p>{% if status.files_error %}{{ status.files_error }} arquivo(s) não puderam ser processados. Consulte os detalhes abaixo.{% elif status.daemon != 'up' %}Alguns recursos podem estar indisponíveis. Confira os detalhes abaixo.{% else %}O serviço está disponível para consultar a memória.{% endif %}</p>
+  </div>
+  <span class="live-label"><span></span> Atualização automática</span>
+</section>
+
+<section class="health-section" aria-labelledby="index-heading">
+  <div class="section-title"><div><h2 id="index-heading">Indexação</h2><p>O que já está disponível para consulta na memória.</p></div></div>
+  <div class="health-grid">
+    <div class="health-item"><span>Arquivos acompanhados</span><strong>{{ '{:,}'.format(status.files_tracked).replace(',', '.') }}</strong><small>{{ status.files_error }} com erro</small></div>
+    <div class="health-item"><span>Mensagens</span><strong>{{ '{:,}'.format(status.messages).replace(',', '.') }}</strong><small>em {{ '{:,}'.format(status.sessions).replace(',', '.') }} sessões</small></div>
+    <div class="health-item"><span>Trechos indexados</span><strong>{{ '{:,}'.format(status.chunks_embedded).replace(',', '.') }} <small>de {{ '{:,}'.format(status.chunks).replace(',', '.') }}</small></strong><small>{{ status.embed_queue }} na fila de processamento</small></div>
+    <div class="health-item"><span>Última leitura</span><strong class="health-date">{{ status.last_ingest_at.strftime('%d/%m/%Y às %H:%M') if status.last_ingest_at else 'Ainda não registrada' }}</strong><small>{% if status.last_ingest_at %}Horário UTC{% else %}Aguardando arquivos{% endif %}</small></div>
+  </div>
+</section>
+
+<section class="health-section" aria-labelledby="services-heading">
+  <div class="section-title"><div><h2 id="services-heading">Serviços e privacidade</h2><p>Configuração usada nesta execução.</p></div></div>
+  <dl class="health-list">
+    <div><dt>Modo offline</dt><dd>{{ 'Ativado' if status.offline else 'Desativado' }}</dd></div>
+    <div><dt>Modelo de busca</dt><dd>{{ status.embedder or 'Não informado' }}</dd></div>
+    <div><dt>Provedor de linguagem</dt><dd>{{ status.llm_provider or 'Não informado' }}</dd></div>
+    <div><dt>Revisões pendentes</dt><dd>{% if ops.open_reviews %}<a href="/review">{{ ops.open_reviews }} para revisar</a>{% else %}Nenhuma{% endif %}</dd></div>
+    <div><dt>Tempo desde a última leitura</dt><dd>{{ (status.index_lag_seconds ~ ' s') if status.index_lag_seconds is not none else 'Ainda não disponível' }}</dd></div>
+    <div><dt>Consolidação</dt><dd>{% for k, v in ops.consolidation.items() %}{{ k }}: {{ v }}{% if not loop.last %} · {% endif %}{% else %}Nenhuma atividade registrada{% endfor %}</dd></div>
+  </dl>
+</section>
+{% if status.unknown_types %}
+<section class="health-section"><h2>Tipos desconhecidos nos arquivos</h2><div class="table-wrap"><table>{% for k, v in status.unknown_types.items() %}<tr><td>{{ k }}</td><td>{{ v }}</td></tr>{% endfor %}</table></div></section>
+{% endif %}
+{% if ops.files_in_error %}
+<section class="health-section"><h2>Arquivos com erro</h2><p class="section-description">Estes arquivos não puderam ser processados.</p><div class="table-wrap"><table><tr><th>Agente</th><th>Arquivo</th><th>Código</th></tr>{% for f in ops.files_in_error %}<tr><td>{{ f.agent }}</td><td>{{ f.name }}</td><td>{{ f.code }}</td></tr>{% endfor %}</table></div></section>
+{% endif %}
+{% if ops.llm_calls %}
+<section class="health-section"><h2>Chamadas ao modelo de linguagem</h2><p class="section-description">Registro de chamadas agrupadas por provedor e finalidade.</p><div class="table-wrap"><table><tr><th>Provedor</th><th>Finalidade</th><th>Estado</th><th>Chamadas</th></tr>{% for c in ops.llm_calls %}<tr><td>{{ c.provider }}</td><td>{{ c.purpose }}</td><td>{{ c.status }}</td><td>{{ c.n }}</td></tr>{% endfor %}</table></div></section>
+{% endif %}
