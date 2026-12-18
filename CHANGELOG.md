@@ -7,15 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-- Standardized repository configuration (`.editorconfig`, `.dockerignore`, `AGENTS.md`, `CLAUDE.md`, `CHANGELOG.md`, `docs/architecture.md`).
-- Poe the Poet task runner (`format`, `lint`, `typecheck`, `test`, `audit`, `check`) and `[dependency-groups] dev`.
-
 ### Changed
-- Translated codebase, web UI, tests, and documentation to English.
-- Standardized `ruff`, `mypy` (strict), `pytest`, `coverage`, `vulture`, and `deptry` settings in `pyproject.toml`.
-- Updated GitHub Actions CI workflow to run `uv run poe check` and `pre-commit` hooks.
+- Standardized repository layout, tooling (`poethepoet`, `ruff`, `mypy --strict`, `vulture`, `deptry`, `pip-audit`), CI workflow, and documentation in English.
+- Regenerated `datasets/synthetic/v1/` with `memkeep` anti-echo tool prefixes to fix determinism and poison isolation checks.
 
-### Fixed
-- Resolved poison leakage in search and evaluation smoke gates.
-- Fixed synthetic dataset determinism test and web UI status page test.
+## [0.1.0] - 2026-12-14
+
+### Added
+- Local-first unified memory daemon (`memkeep serve`), stdio MCP shim (`memkeep mcp`), hybrid lexical + dense search with optional cross-encoder reranking, extractive/LLM handoff, and decision consolidation.
+- Secret redaction pipeline (`gitleaks` rules + `detect-secrets` + entropy) and offline `netguard`.
+- Web UI (FastAPI + Jinja2 + HTMX) and Prometheus `/api/metrics`.

@@ -1,0 +1,1842 @@
+{
+ "report_version": 1,
+ "generated_at": "2026-12-18",
+ "generator": "memkeep.parsers.inspect_formats",
+ "platform": "win32",
+ "agents": {
+  "claude_code": {
+   "files": 40,
+   "subagent_files": 8,
+   "ignored_files": 6,
+   "total_bytes": 2024984,
+   "max_file_bytes": 63566,
+   "bad_lines": 0,
+   "cli_versions": {
+    "2.1.326": 884,
+    "2.1.331": 705,
+    "2.1.335": 436,
+    "2.1.339": 797
+   },
+   "line_types": {
+    "ai-title": {
+     "count": 40,
+     "fields": {
+      "aiTitle": {
+       "present": 40,
+       "types": [
+        "string"
+       ]
+      },
+      "sessionId": {
+       "present": 40,
+       "types": [
+        "string"
+       ]
+      },
+      "type": {
+       "present": 40,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "api-request-blob": {
+     "count": 40,
+     "fields": {
+      "hash": {
+       "present": 40,
+       "types": [
+        "string"
+       ]
+      },
+      "message": {
+       "present": 40,
+       "types": [
+        "object"
+       ]
+      },
+      "message.content": {
+       "present": 40,
+       "types": [
+        "string"
+       ]
+      },
+      "message.role": {
+       "present": 40,
+       "types": [
+        "string"
+       ]
+      },
+      "sessionId": {
+       "present": 40,
+       "types": [
+        "string"
+       ]
+      },
+      "type": {
+       "present": 40,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "assistant": {
+     "count": 1678,
+     "fields": {
+      "agentId": {
+       "present": 8,
+       "types": [
+        "string"
+       ]
+      },
+      "cwd": {
+       "present": 1678,
+       "types": [
+        "string"
+       ]
+      },
+      "entrypoint": {
+       "present": 1678,
+       "types": [
+        "string"
+       ]
+      },
+      "gitBranch": {
+       "present": 1678,
+       "types": [
+        "string"
+       ]
+      },
+      "isSidechain": {
+       "present": 1678,
+       "types": [
+        "bool"
+       ]
+      },
+      "message": {
+       "present": 1678,
+       "types": [
+        "object"
+       ]
+      },
+      "message.content": {
+       "present": 1678,
+       "types": [
+        "array"
+       ]
+      },
+      "message.id": {
+       "present": 1678,
+       "types": [
+        "string"
+       ]
+      },
+      "message.model": {
+       "present": 1678,
+       "types": [
+        "string"
+       ]
+      },
+      "message.role": {
+       "present": 1678,
+       "types": [
+        "string"
+       ]
+      },
+      "message.stop_reason": {
+       "present": 1678,
+       "types": [
+        "null"
+       ]
+      },
+      "message.stop_sequence": {
+       "present": 1678,
+       "types": [
+        "null"
+       ]
+      },
+      "message.type": {
+       "present": 1678,
+       "types": [
+        "string"
+       ]
+      },
+      "message.usage": {
+       "present": 1678,
+       "types": [
+        "object"
+       ]
+      },
+      "parentUuid": {
+       "present": 1678,
+       "types": [
+        "string"
+       ]
+      },
+      "requestId": {
+       "present": 1678,
+       "types": [
+        "string"
+       ]
+      },
+      "sessionId": {
+       "present": 1678,
+       "types": [
+        "string"
+       ]
+      },
+      "timestamp": {
+       "present": 1678,
+       "types": [
+        "string"
+       ]
+      },
+      "type": {
+       "present": 1678,
+       "types": [
+        "string"
+       ]
+      },
+      "userType": {
+       "present": 1678,
+       "types": [
+        "string"
+       ]
+      },
+      "uuid": {
+       "present": 1678,
+       "types": [
+        "string"
+       ]
+      },
+      "version": {
+       "present": 1678,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "attachment": {
+     "count": 92,
+     "fields": {
+      "agentId": {
+       "present": 2,
+       "types": [
+        "string"
+       ]
+      },
+      "attachment": {
+       "present": 92,
+       "types": [
+        "object"
+       ]
+      },
+      "cwd": {
+       "present": 92,
+       "types": [
+        "string"
+       ]
+      },
+      "entrypoint": {
+       "present": 92,
+       "types": [
+        "string"
+       ]
+      },
+      "gitBranch": {
+       "present": 92,
+       "types": [
+        "string"
+       ]
+      },
+      "isSidechain": {
+       "present": 92,
+       "types": [
+        "bool"
+       ]
+      },
+      "parentUuid": {
+       "present": 92,
+       "types": [
+        "string"
+       ]
+      },
+      "sessionId": {
+       "present": 92,
+       "types": [
+        "string"
+       ]
+      },
+      "timestamp": {
+       "present": 92,
+       "types": [
+        "string"
+       ]
+      },
+      "type": {
+       "present": 92,
+       "types": [
+        "string"
+       ]
+      },
+      "userType": {
+       "present": 92,
+       "types": [
+        "string"
+       ]
+      },
+      "uuid": {
+       "present": 92,
+       "types": [
+        "string"
+       ]
+      },
+      "version": {
+       "present": 92,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "custom-title": {
+     "count": 6,
+     "fields": {
+      "customTitle": {
+       "present": 6,
+       "types": [
+        "string"
+       ]
+      },
+      "sessionId": {
+       "present": 6,
+       "types": [
+        "string"
+       ]
+      },
+      "type": {
+       "present": 6,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "last-prompt": {
+     "count": 288,
+     "fields": {
+      "lastPrompt": {
+       "present": 288,
+       "types": [
+        "string"
+       ]
+      },
+      "leafUuid": {
+       "present": 288,
+       "types": [
+        "string"
+       ]
+      },
+      "sessionId": {
+       "present": 288,
+       "types": [
+        "string"
+       ]
+      },
+      "type": {
+       "present": 288,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "mode": {
+     "count": 40,
+     "fields": {
+      "mode": {
+       "present": 40,
+       "types": [
+        "string"
+       ]
+      },
+      "sessionId": {
+       "present": 40,
+       "types": [
+        "string"
+       ]
+      },
+      "type": {
+       "present": 40,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "system/compact_boundary": {
+     "count": 4,
+     "fields": {
+      "compactMetadata": {
+       "present": 4,
+       "types": [
+        "object"
+       ]
+      },
+      "compactMetadata.preTokens": {
+       "present": 4,
+       "types": [
+        "number"
+       ]
+      },
+      "compactMetadata.trigger": {
+       "present": 4,
+       "types": [
+        "string"
+       ]
+      },
+      "content": {
+       "present": 4,
+       "types": [
+        "string"
+       ]
+      },
+      "cwd": {
+       "present": 4,
+       "types": [
+        "string"
+       ]
+      },
+      "entrypoint": {
+       "present": 4,
+       "types": [
+        "string"
+       ]
+      },
+      "gitBranch": {
+       "present": 4,
+       "types": [
+        "string"
+       ]
+      },
+      "isSidechain": {
+       "present": 4,
+       "types": [
+        "bool"
+       ]
+      },
+      "level": {
+       "present": 4,
+       "types": [
+        "string"
+       ]
+      },
+      "logicalParentUuid": {
+       "present": 4,
+       "types": [
+        "string"
+       ]
+      },
+      "parentUuid": {
+       "present": 4,
+       "types": [
+        "null"
+       ]
+      },
+      "sessionId": {
+       "present": 4,
+       "types": [
+        "string"
+       ]
+      },
+      "subtype": {
+       "present": 4,
+       "types": [
+        "string"
+       ]
+      },
+      "timestamp": {
+       "present": 4,
+       "types": [
+        "string"
+       ]
+      },
+      "type": {
+       "present": 4,
+       "types": [
+        "string"
+       ]
+      },
+      "userType": {
+       "present": 4,
+       "types": [
+        "string"
+       ]
+      },
+      "uuid": {
+       "present": 4,
+       "types": [
+        "string"
+       ]
+      },
+      "version": {
+       "present": 4,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "user": {
+     "count": 1048,
+     "fields": {
+      "agentId": {
+       "present": 8,
+       "types": [
+        "string"
+       ]
+      },
+      "cwd": {
+       "present": 1048,
+       "types": [
+        "string"
+       ]
+      },
+      "entrypoint": {
+       "present": 1048,
+       "types": [
+        "string"
+       ]
+      },
+      "gitBranch": {
+       "present": 1048,
+       "types": [
+        "string"
+       ]
+      },
+      "isCompactSummary": {
+       "present": 4,
+       "types": [
+        "bool"
+       ]
+      },
+      "isMeta": {
+       "present": 10,
+       "types": [
+        "bool"
+       ]
+      },
+      "isSidechain": {
+       "present": 1048,
+       "types": [
+        "bool"
+       ]
+      },
+      "message": {
+       "present": 1048,
+       "types": [
+        "object"
+       ]
+      },
+      "message.content": {
+       "present": 1048,
+       "types": [
+        "array",
+        "string"
+       ]
+      },
+      "message.role": {
+       "present": 1048,
+       "types": [
+        "string"
+       ]
+      },
+      "parentUuid": {
+       "present": 1048,
+       "types": [
+        "null",
+        "string"
+       ]
+      },
+      "promptId": {
+       "present": 327,
+       "types": [
+        "string"
+       ]
+      },
+      "sessionId": {
+       "present": 1048,
+       "types": [
+        "string"
+       ]
+      },
+      "sourceToolAssistantUUID": {
+       "present": 721,
+       "types": [
+        "string"
+       ]
+      },
+      "timestamp": {
+       "present": 1048,
+       "types": [
+        "string"
+       ]
+      },
+      "toolUseResult": {
+       "present": 721,
+       "types": [
+        "object"
+       ]
+      },
+      "toolUseResult.interrupted": {
+       "present": 261,
+       "types": [
+        "bool"
+       ]
+      },
+      "toolUseResult.stderr": {
+       "present": 261,
+       "types": [
+        "string"
+       ]
+      },
+      "toolUseResult.stdout": {
+       "present": 261,
+       "types": [
+        "string"
+       ]
+      },
+      "toolUseResult.type": {
+       "present": 460,
+       "types": [
+        "string"
+       ]
+      },
+      "type": {
+       "present": 1048,
+       "types": [
+        "string"
+       ]
+      },
+      "userType": {
+       "present": 1048,
+       "types": [
+        "string"
+       ]
+      },
+      "uuid": {
+       "present": 1048,
+       "types": [
+        "string"
+       ]
+      },
+      "version": {
+       "present": 1048,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    }
+   },
+   "content_block_types": {
+    "<string>": 367,
+    "text": 749,
+    "thinking": 208,
+    "tool_result": 721,
+    "tool_use": 721
+   },
+   "branching": {
+    "compact_boundary_missing_logical_parent": 2,
+    "multi_child_nodes": 279,
+    "nodes": 2804
+   },
+   "found": true,
+   "schema_check": {
+    "missing_required": [],
+    "new_fields": []
+   }
+  },
+  "codex": {
+   "files": 40,
+   "subagent_files": 0,
+   "ignored_files": 0,
+   "total_bytes": 940147,
+   "max_file_bytes": 34899,
+   "bad_lines": 0,
+   "cli_versions": {
+    "0.110.0": 18,
+    "0.130.0": 22
+   },
+   "line_types": {
+    "event_msg/agent_message": {
+     "count": 389,
+     "fields": {
+      "ordinal": {
+       "present": 389,
+       "types": [
+        "number"
+       ]
+      },
+      "payload": {
+       "present": 389,
+       "types": [
+        "object"
+       ]
+      },
+      "payload.message": {
+       "present": 389,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.type": {
+       "present": 389,
+       "types": [
+        "string"
+       ]
+      },
+      "timestamp": {
+       "present": 389,
+       "types": [
+        "string"
+       ]
+      },
+      "type": {
+       "present": 389,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "event_msg/thread_rolled_back": {
+     "count": 2,
+     "fields": {
+      "payload": {
+       "present": 2,
+       "types": [
+        "object"
+       ]
+      },
+      "payload.num_turns": {
+       "present": 2,
+       "types": [
+        "number"
+       ]
+      },
+      "payload.type": {
+       "present": 2,
+       "types": [
+        "string"
+       ]
+      },
+      "timestamp": {
+       "present": 2,
+       "types": [
+        "string"
+       ]
+      },
+      "type": {
+       "present": 2,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "event_msg/user_message": {
+     "count": 165,
+     "fields": {
+      "ordinal": {
+       "present": 165,
+       "types": [
+        "number"
+       ]
+      },
+      "payload": {
+       "present": 165,
+       "types": [
+        "object"
+       ]
+      },
+      "payload.images": {
+       "present": 165,
+       "types": [
+        "array"
+       ]
+      },
+      "payload.message": {
+       "present": 165,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.type": {
+       "present": 165,
+       "types": [
+        "string"
+       ]
+      },
+      "timestamp": {
+       "present": 165,
+       "types": [
+        "string"
+       ]
+      },
+      "type": {
+       "present": 165,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "response_item/custom_tool_call": {
+     "count": 222,
+     "fields": {
+      "ordinal": {
+       "present": 121,
+       "types": [
+        "number"
+       ]
+      },
+      "payload": {
+       "present": 222,
+       "types": [
+        "object"
+       ]
+      },
+      "payload.call_id": {
+       "present": 222,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.input": {
+       "present": 222,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.name": {
+       "present": 222,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.status": {
+       "present": 222,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.type": {
+       "present": 222,
+       "types": [
+        "string"
+       ]
+      },
+      "timestamp": {
+       "present": 222,
+       "types": [
+        "string"
+       ]
+      },
+      "type": {
+       "present": 222,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "response_item/custom_tool_call_output": {
+     "count": 222,
+     "fields": {
+      "ordinal": {
+       "present": 121,
+       "types": [
+        "number"
+       ]
+      },
+      "payload": {
+       "present": 222,
+       "types": [
+        "object"
+       ]
+      },
+      "payload.call_id": {
+       "present": 222,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.output": {
+       "present": 222,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.type": {
+       "present": 222,
+       "types": [
+        "string"
+       ]
+      },
+      "timestamp": {
+       "present": 222,
+       "types": [
+        "string"
+       ]
+      },
+      "type": {
+       "present": 222,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "response_item/function_call": {
+     "count": 475,
+     "fields": {
+      "ordinal": {
+       "present": 263,
+       "types": [
+        "number"
+       ]
+      },
+      "payload": {
+       "present": 475,
+       "types": [
+        "object"
+       ]
+      },
+      "payload.arguments": {
+       "present": 475,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.call_id": {
+       "present": 475,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.name": {
+       "present": 475,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.type": {
+       "present": 475,
+       "types": [
+        "string"
+       ]
+      },
+      "timestamp": {
+       "present": 475,
+       "types": [
+        "string"
+       ]
+      },
+      "type": {
+       "present": 475,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "response_item/function_call_output": {
+     "count": 474,
+     "fields": {
+      "ordinal": {
+       "present": 263,
+       "types": [
+        "number"
+       ]
+      },
+      "payload": {
+       "present": 474,
+       "types": [
+        "object"
+       ]
+      },
+      "payload.call_id": {
+       "present": 474,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.output": {
+       "present": 474,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.type": {
+       "present": 474,
+       "types": [
+        "string"
+       ]
+      },
+      "timestamp": {
+       "present": 474,
+       "types": [
+        "string"
+       ]
+      },
+      "type": {
+       "present": 474,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "response_item/message": {
+     "count": 1013,
+     "fields": {
+      "ordinal": {
+       "present": 558,
+       "types": [
+        "number"
+       ]
+      },
+      "payload": {
+       "present": 1013,
+       "types": [
+        "object"
+       ]
+      },
+      "payload.content": {
+       "present": 1013,
+       "types": [
+        "array"
+       ]
+      },
+      "payload.role": {
+       "present": 1013,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.type": {
+       "present": 1013,
+       "types": [
+        "string"
+       ]
+      },
+      "timestamp": {
+       "present": 1013,
+       "types": [
+        "string"
+       ]
+      },
+      "type": {
+       "present": 1013,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "response_item/reasoning": {
+     "count": 200,
+     "fields": {
+      "ordinal": {
+       "present": 110,
+       "types": [
+        "number"
+       ]
+      },
+      "payload": {
+       "present": 200,
+       "types": [
+        "object"
+       ]
+      },
+      "payload.encrypted_content": {
+       "present": 200,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.summary": {
+       "present": 200,
+       "types": [
+        "array"
+       ]
+      },
+      "payload.type": {
+       "present": 200,
+       "types": [
+        "string"
+       ]
+      },
+      "timestamp": {
+       "present": 200,
+       "types": [
+        "string"
+       ]
+      },
+      "type": {
+       "present": 200,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "session_meta": {
+     "count": 40,
+     "fields": {
+      "ordinal": {
+       "present": 22,
+       "types": [
+        "number"
+       ]
+      },
+      "payload": {
+       "present": 40,
+       "types": [
+        "object"
+       ]
+      },
+      "payload.cli_version": {
+       "present": 40,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.cwd": {
+       "present": 40,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.forked_from_id": {
+       "present": 5,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.forked_from_ordinal_exclusive": {
+       "present": 5,
+       "types": [
+        "number"
+       ]
+      },
+      "payload.git": {
+       "present": 40,
+       "types": [
+        "object"
+       ]
+      },
+      "payload.id": {
+       "present": 40,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.model_provider": {
+       "present": 40,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.originator": {
+       "present": 40,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.session_id": {
+       "present": 40,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.source": {
+       "present": 40,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.timestamp": {
+       "present": 40,
+       "types": [
+        "string"
+       ]
+      },
+      "timestamp": {
+       "present": 40,
+       "types": [
+        "string"
+       ]
+      },
+      "type": {
+       "present": 40,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "turn_context": {
+     "count": 297,
+     "fields": {
+      "ordinal": {
+       "present": 165,
+       "types": [
+        "number"
+       ]
+      },
+      "payload": {
+       "present": 297,
+       "types": [
+        "object"
+       ]
+      },
+      "payload.approval_policy": {
+       "present": 297,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.cwd": {
+       "present": 297,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.effort": {
+       "present": 297,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.model": {
+       "present": 297,
+       "types": [
+        "string"
+       ]
+      },
+      "payload.sandbox_policy": {
+       "present": 297,
+       "types": [
+        "object"
+       ]
+      },
+      "payload.summary": {
+       "present": 297,
+       "types": [
+        "string"
+       ]
+      },
+      "timestamp": {
+       "present": 297,
+       "types": [
+        "string"
+       ]
+      },
+      "type": {
+       "present": 297,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    }
+   },
+   "found": true,
+   "schema_check": {
+    "missing_required": [],
+    "new_fields": []
+   }
+  },
+  "gemini_cli": {
+   "files": 40,
+   "subagent_files": 0,
+   "ignored_files": 0,
+   "total_bytes": 817054,
+   "max_file_bytes": 31119,
+   "bad_lines": 0,
+   "cli_versions": {},
+   "line_types": {
+    "$patch": {
+     "count": 179,
+     "fields": {
+      "$patch": {
+       "present": 179,
+       "types": [
+        "object"
+       ]
+      }
+     }
+    },
+    "$rewindTo": {
+     "count": 6,
+     "fields": {
+      "$rewindTo": {
+       "present": 6,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "$set": {
+     "count": 25,
+     "fields": {
+      "$set": {
+       "present": 25,
+       "types": [
+        "object"
+       ]
+      }
+     }
+    },
+    "<legacy-json-root>": {
+     "count": 15,
+     "fields": {
+      "directories": {
+       "present": 15,
+       "types": [
+        "array"
+       ]
+      },
+      "lastUpdated": {
+       "present": 15,
+       "types": [
+        "string"
+       ]
+      },
+      "messages": {
+       "present": 15,
+       "types": [
+        "array"
+       ]
+      },
+      "projectHash": {
+       "present": 15,
+       "types": [
+        "string"
+       ]
+      },
+      "sessionId": {
+       "present": 15,
+       "types": [
+        "string"
+       ]
+      },
+      "startTime": {
+       "present": 15,
+       "types": [
+        "string"
+       ]
+      },
+      "summary": {
+       "present": 15,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "legacy/gemini": {
+     "count": 267,
+     "fields": {
+      "content": {
+       "present": 267,
+       "types": [
+        "array"
+       ]
+      },
+      "id": {
+       "present": 267,
+       "types": [
+        "string"
+       ]
+      },
+      "model": {
+       "present": 267,
+       "types": [
+        "string"
+       ]
+      },
+      "thoughts": {
+       "present": 74,
+       "types": [
+        "array"
+       ]
+      },
+      "timestamp": {
+       "present": 267,
+       "types": [
+        "string"
+       ]
+      },
+      "tokens": {
+       "present": 267,
+       "types": [
+        "object"
+       ]
+      },
+      "toolCalls": {
+       "present": 166,
+       "types": [
+        "array"
+       ]
+      },
+      "type": {
+       "present": 267,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "legacy/user": {
+     "count": 108,
+     "fields": {
+      "content": {
+       "present": 108,
+       "types": [
+        "array"
+       ]
+      },
+      "id": {
+       "present": 108,
+       "types": [
+        "string"
+       ]
+      },
+      "timestamp": {
+       "present": 108,
+       "types": [
+        "string"
+       ]
+      },
+      "type": {
+       "present": 108,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "message/gemini": {
+     "count": 493,
+     "fields": {
+      "content": {
+       "present": 493,
+       "types": [
+        "array"
+       ]
+      },
+      "id": {
+       "present": 493,
+       "types": [
+        "string"
+       ]
+      },
+      "model": {
+       "present": 493,
+       "types": [
+        "string"
+       ]
+      },
+      "thoughts": {
+       "present": 132,
+       "types": [
+        "array"
+       ]
+      },
+      "timestamp": {
+       "present": 493,
+       "types": [
+        "string"
+       ]
+      },
+      "tokens": {
+       "present": 493,
+       "types": [
+        "object"
+       ]
+      },
+      "toolCalls": {
+       "present": 303,
+       "types": [
+        "array"
+       ]
+      },
+      "type": {
+       "present": 493,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "message/info": {
+     "count": 2,
+     "fields": {
+      "content": {
+       "present": 2,
+       "types": [
+        "array"
+       ]
+      },
+      "id": {
+       "present": 2,
+       "types": [
+        "string"
+       ]
+      },
+      "timestamp": {
+       "present": 2,
+       "types": [
+        "string"
+       ]
+      },
+      "type": {
+       "present": 2,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "message/user": {
+     "count": 204,
+     "fields": {
+      "content": {
+       "present": 204,
+       "types": [
+        "array"
+       ]
+      },
+      "id": {
+       "present": 204,
+       "types": [
+        "string"
+       ]
+      },
+      "timestamp": {
+       "present": 204,
+       "types": [
+        "string"
+       ]
+      },
+      "type": {
+       "present": 204,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "metadata": {
+     "count": 25,
+     "fields": {
+      "directories": {
+       "present": 25,
+       "types": [
+        "array"
+       ]
+      },
+      "kind": {
+       "present": 25,
+       "types": [
+        "string"
+       ]
+      },
+      "lastUpdated": {
+       "present": 25,
+       "types": [
+        "string"
+       ]
+      },
+      "projectHash": {
+       "present": 25,
+       "types": [
+        "string"
+       ]
+      },
+      "sessionId": {
+       "present": 25,
+       "types": [
+        "string"
+       ]
+      },
+      "startTime": {
+       "present": 25,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    }
+   },
+   "found": true,
+   "schema_check": {
+    "missing_required": [],
+    "new_fields": []
+   }
+  },
+  "antigravity": {
+   "files": 30,
+   "subagent_files": 0,
+   "ignored_files": 0,
+   "total_bytes": 266553,
+   "max_file_bytes": 11038,
+   "bad_lines": 0,
+   "cli_versions": {},
+   "line_types": {
+    "EPHEMERAL_MESSAGE": {
+     "count": 47,
+     "fields": {
+      "content": {
+       "present": 47,
+       "types": [
+        "string"
+       ]
+      },
+      "created_at": {
+       "present": 47,
+       "types": [
+        "string"
+       ]
+      },
+      "source": {
+       "present": 47,
+       "types": [
+        "string"
+       ]
+      },
+      "status": {
+       "present": 47,
+       "types": [
+        "string"
+       ]
+      },
+      "step_index": {
+       "present": 47,
+       "types": [
+        "number"
+       ]
+      },
+      "type": {
+       "present": 47,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "GENERIC": {
+     "count": 350,
+     "fields": {
+      "content": {
+       "present": 350,
+       "types": [
+        "string"
+       ]
+      },
+      "created_at": {
+       "present": 350,
+       "types": [
+        "string"
+       ]
+      },
+      "exit_code": {
+       "present": 122,
+       "types": [
+        "number"
+       ]
+      },
+      "source": {
+       "present": 350,
+       "types": [
+        "string"
+       ]
+      },
+      "status": {
+       "present": 350,
+       "types": [
+        "string"
+       ]
+      },
+      "step_index": {
+       "present": 350,
+       "types": [
+        "number"
+       ]
+      },
+      "type": {
+       "present": 350,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "PLANNER_RESPONSE": {
+     "count": 363,
+     "fields": {
+      "cache_read_tokens": {
+       "present": 363,
+       "types": [
+        "number"
+       ]
+      },
+      "content": {
+       "present": 363,
+       "types": [
+        "string"
+       ]
+      },
+      "created_at": {
+       "present": 363,
+       "types": [
+        "string"
+       ]
+      },
+      "input_tokens": {
+       "present": 363,
+       "types": [
+        "number"
+       ]
+      },
+      "model": {
+       "present": 363,
+       "types": [
+        "string"
+       ]
+      },
+      "output_tokens": {
+       "present": 363,
+       "types": [
+        "number"
+       ]
+      },
+      "source": {
+       "present": 363,
+       "types": [
+        "string"
+       ]
+      },
+      "status": {
+       "present": 363,
+       "types": [
+        "string"
+       ]
+      },
+      "step_index": {
+       "present": 363,
+       "types": [
+        "number"
+       ]
+      },
+      "thinking": {
+       "present": 105,
+       "types": [
+        "string"
+       ]
+      },
+      "tool_calls": {
+       "present": 228,
+       "types": [
+        "array"
+       ]
+      },
+      "type": {
+       "present": 363,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    },
+    "USER_INPUT": {
+     "count": 153,
+     "fields": {
+      "content": {
+       "present": 153,
+       "types": [
+        "string"
+       ]
+      },
+      "created_at": {
+       "present": 153,
+       "types": [
+        "string"
+       ]
+      },
+      "source": {
+       "present": 153,
+       "types": [
+        "string"
+       ]
+      },
+      "status": {
+       "present": 153,
+       "types": [
+        "string"
+       ]
+      },
+      "step_index": {
+       "present": 153,
+       "types": [
+        "number"
+       ]
+      },
+      "type": {
+       "present": 153,
+       "types": [
+        "string"
+       ]
+      }
+     }
+    }
+   },
+   "sqlite": {
+    "conversation_summaries.db": {
+     "conversation_parents": {
+      "columns": [
+       "conversation_id",
+       "parent_conversation_id"
+      ],
+      "rows": 0
+     },
+     "conversation_summaries": {
+      "columns": [
+       "conversation_id",
+       "title",
+       "workspace_uris",
+       "parent_conversation_id",
+       "nesting_depth",
+       "last_modified_time",
+       "project_id",
+       "agent_name"
+      ],
+      "rows": 30
+     }
+    }
+   },
+   "found": true,
+   "schema_check": {
+    "missing_required": [],
+    "new_fields": []
+   }
+  }
+ }
+}
