@@ -15,23 +15,26 @@ from memkeep.agent_commands import find_agent_executable
 
 AGENT_NAMES = {"codex": "Codex", "claude_code": "Claude Code", "antigravity": "Antigravity"}
 EFFORTS = {
-    "none": "Sem raciocínio",
-    "minimal": "Mínimo",
-    "low": "Baixo",
-    "medium": "Médio",
-    "high": "Alto",
-    "xhigh": "Muito alto",
-    "max": "Máximo",
+    "none": "No reasoning",
+    "minimal": "Minimal",
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "xhigh": "Very high",
+    "max": "Max",
     "ultra": "Ultra",
-    "persistent": "Persistente",
+    "persistent": "Persistent",
 }
 PERMISSIONS = {
-    "default": ("Configuração do agente", "Usa as regras configuradas no agente e nesta conversa."),
-    "read": ("Somente leitura", "A sandbox do Codex impede alterações no projeto."),
-    "plan": ("Modo planejamento", "O agente investiga e propõe um plano antes de editar."),
+    "default": (
+        "Agent default",
+        "Uses the rules configured on the agent and in this conversation.",
+    ),
+    "read": ("Read-only", "The Codex sandbox prevents changes to the project."),
+    "plan": ("Plan mode", "The agent investigates and proposes a plan before editing."),
     "edit": (
-        "Permitir edição",
-        "Libera edições conforme as regras da CLI. Outras ações podem pedir aprovação.",
+        "Allow edits",
+        "Allows edits according to CLI rules. Other actions may ask for approval.",
     ),
 }
 PERMISSION_ARGS: dict[str, dict[str, list[str]]] = {
@@ -112,7 +115,7 @@ def antigravity_models(output: str) -> list[ModelChoice]:
 
 
 def _probe(binary: Path, args: list[str], input_text: str = "") -> str:
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603  # binary resolved via find_agent_executable
         [str(binary), *args],
         cwd=Path.home(),
         input=input_text,
@@ -127,7 +130,7 @@ def _probe(binary: Path, args: list[str], input_text: str = "") -> str:
 
 
 @lru_cache(maxsize=24)
-def _models(agent: str, binary: Path, refresh_window: int) -> list[ModelChoice]:
+def _models(agent: str, binary: Path, _refresh_window: int) -> list[ModelChoice]:
     try:
         if agent == "codex":
             root = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")

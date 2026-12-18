@@ -12,8 +12,17 @@ from __future__ import annotations
 import json
 import logging
 import sys
+import traceback
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import IO
+
+
+def safe_frames(exc: BaseException, limit: int = 12) -> str:
+    """Return stack frames without the exception message (which may quote transcript text)."""
+    frames = traceback.extract_tb(exc.__traceback__)[-limit:]
+    return " <- ".join(f"{Path(f.filename).name}:{f.lineno}:{f.name}" for f in reversed(frames))
+
 
 MAX_EVENT_CHARS = 200
 CONTEXT_FIELDS = (

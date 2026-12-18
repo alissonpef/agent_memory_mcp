@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+EPOCH_MS_THRESHOLD = 1e11
+
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
@@ -24,7 +26,7 @@ def parse_ts(value: object) -> datetime | None:
     if value is None or value == "" or isinstance(value, bool):
         return None
     if isinstance(value, int | float):
-        secs = value / 1000 if value > 1e11 else value
+        secs = value / 1000 if value > EPOCH_MS_THRESHOLD else value
         try:
             return datetime.fromtimestamp(secs, UTC)
         except (OverflowError, OSError, ValueError):
