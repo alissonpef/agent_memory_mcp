@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
 
 import pytest
-from conftest import clone_services
 from typer.testing import CliRunner
 
+from conftest import clone_services
 from memkeep.backend import LocalBackend
 from memkeep.cli import app
 from memkeep.daemon import Services
@@ -93,8 +94,6 @@ def test_cli_forget_drops_chroma_vectors_without_loading_embedder(
         app, ["ingest", *base, "--homes", str(synthetic_homes), "--embedder", "fake", "--json"]
     )
     assert res.exit_code == 0, res.output
-    import sqlite3
-
     with sqlite3.connect(tmp_data_dir / "memkeep.db") as db:
         sid, model = db.execute(
             """SELECT c.session_id, c.embedded_model FROM chunks c

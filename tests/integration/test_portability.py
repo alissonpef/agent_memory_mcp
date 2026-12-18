@@ -9,8 +9,11 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from memkeep.backend import LocalBackend
 from memkeep.cli import app
-from memkeep.daemon import Services
+from memkeep.config import load_settings
+from memkeep.daemon import Services, build_services
+from memkeep.models.search import SearchMemoryInput
 from memkeep.portability import ExportError, backup_database, export_repo
 
 
@@ -102,10 +105,6 @@ def test_cli_export_and_backup(seeded: Services, tmp_path: Path) -> None:
 def test_seed_demo_serves_the_golden_decision_and_is_idempotent(
     synthetic_dataset: object, tmp_path: Path
 ) -> None:
-    from memkeep.backend import LocalBackend
-    from memkeep.daemon import build_services
-    from memkeep.models.search import SearchMemoryInput
-
     root = Path(__file__).resolve().parents[2] / "datasets" / "synthetic" / "v1"
     data = tmp_path / "demo"
     runner = CliRunner()
@@ -115,8 +114,6 @@ def test_seed_demo_serves_the_golden_decision_and_is_idempotent(
             ["seed-demo", "--dataset", str(root), "--data-dir", str(data), "--embedder", "fake"],
         )
         assert res.exit_code == 0, res.output
-    from memkeep.config import load_settings
-
     svc = build_services(load_settings(None, {"data_dir": data, "embedding": {"provider": "fake"}}))
     try:
         out = LocalBackend(svc).search(

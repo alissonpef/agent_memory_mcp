@@ -3,6 +3,8 @@ extractive fallback otherwise, local model only (PRD 5.13, RF-28)."""
 
 from __future__ import annotations
 
+import asyncio
+import os
 import re
 from typing import Any
 
@@ -10,6 +12,14 @@ import pytest
 
 from memkeep.backend import LocalBackend
 from memkeep.daemon import Services
+from memkeep.eval.handoff import scopes_of
+from memkeep.eval.judge import (
+    JUDGE_TELEMETRY_OFF,
+    Judge,
+    PersistentLoop,
+    quiet_judge_telemetry,
+    run_judge,
+)
 from memkeep.handoff.llm_summary import HandoffSummary, SummarySentence, sentence_problem
 from memkeep.llm.gateway import LlmGateway
 from memkeep.llm.providers import FakeChat
@@ -71,7 +81,7 @@ def test_llm_summary_rewrites_only_sections_1_2_8_when_citations_hold(svc: Servi
     chat = _install(svc, respond)
     out = _ask(svc)
     assert len(chat.calls) == 1 and chat.calls[0][0] == "HandoffSummary"
-    assert any("reescritas pelo modelo local" in w for w in out.warnings), out.warnings
+    assert any("rewritten by local model" in w for w in out.warnings), out.warnings
     assert out.objective is not None and base.objective is not None
     assert len(out.objective.text) <= len(base.objective.text)
     assert out.objective.source_message_id == base.objective.source_message_id
@@ -80,7 +90,7 @@ def test_llm_summary_rewrites_only_sections_1_2_8_when_citations_hold(svc: Servi
     assert out.files_touched == base.files_touched
     assert out.recent_commands == base.recent_commands
     assert out.open_items == base.open_items
-    assert out.markdown is not None and "[fonte: msg" in out.markdown
+    assert out.markdown is not None and "[source: msg" in out.markdown
     # Empty next_steps from the model keeps the extractive section 8.
     assert out.next_steps == base.next_steps
 
@@ -133,7 +143,7 @@ def test_llm_summary_model_error_keeps_extractive(svc: Services) -> None:
     _install(svc, RuntimeError("boom"))
     out = _ask(svc)
     assert any(w.startswith("llm_summary_unavailable: LlmCallError") for w in out.warnings)
-    assert out.markdown is not None and "## 1. Objetivo atual" in out.markdown
+    assert out.markdown is not None and "## 1. Current objective" in out.markdown
 
 
 def test_llm_summary_never_uses_the_cloud_even_when_the_repo_allows_it(svc: Services) -> None:
@@ -178,8 +188,6 @@ def test_judge_scores_summaries_and_counts_judge_failures(svc: Services) -> None
     """The judge harness (RAGAS/DeepEval in production) with scripted callables: faithfulness is
     asked for every scope whose summary was accepted, relevancy for 50 questions, and a judge that
     raises is a counted failure, not a crash."""
-    from memkeep.eval.handoff import scopes_of
-    from memkeep.eval.judge import Judge, run_judge
 
     def respond(schema: Any, system: str, user: str) -> HandoffSummary:
         obj_id, _ = _ids(user)
@@ -220,10 +228,6 @@ def test_judge_scores_summaries_and_counts_judge_failures(svc: Services) -> None
 def test_judge_event_loop_is_shared_across_calls() -> None:
     """Regression: `asyncio.run` closed the loop after the first faithfulness call, so an async
     client reused for the next one failed with "Event loop is closed"."""
-    import asyncio
-
-    from memkeep.eval.judge import PersistentLoop
-
     seen: list[asyncio.AbstractEventLoop] = []
 
     async def probe() -> int:
@@ -243,14 +247,11 @@ def test_judge_turns_off_library_telemetry_but_respects_the_user(
 ) -> None:
     """The local judge must not phone home: DeepEval and RAGAS telemetry are opted out before
     the libraries are imported, unless the user already chose a value."""
-    from memkeep.eval.judge import JUDGE_TELEMETRY_OFF, quiet_judge_telemetry
-
     for key in JUDGE_TELEMETRY_OFF:
         monkeypatch.setenv(key, "x")  # records the original value, restored after the test
         monkeypatch.delenv(key)
     monkeypatch.setenv("RAGAS_DO_NOT_TRACK", "false")  # explicit user choice wins
     quiet_judge_telemetry()
-    import os
 
     assert os.environ["DEEPEVAL_TELEMETRY_OPT_OUT"] == "1"
     assert os.environ["RAGAS_DO_NOT_TRACK"] == "false"

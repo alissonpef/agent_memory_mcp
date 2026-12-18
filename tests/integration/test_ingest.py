@@ -6,7 +6,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from memkeep.daemon import Services
+from memkeep.config import load_settings
+from memkeep.daemon import Services, build_services
+from memkeep.embed.st_embedder import model_slug
 from memkeep.ingest.pipeline import IngestStats
 from memkeep.models.canonical import Agent
 from memkeep.paths import discover_agent_roots
@@ -309,11 +311,6 @@ def test_ingest_queues_chunks_without_loading_the_embedder(
 ) -> None:
     """Regression (D-030): building the pipeline loaded the whole embedding model just to read
     its slug, so `ingest --no-embed` paid the model's RAM and load time."""
-    from memkeep.config import load_settings
-    from memkeep.daemon import build_services
-    from memkeep.embed.st_embedder import model_slug
-    from memkeep.paths import discover_agent_roots
-
     data = tmp_path / "data"
     settings = load_settings(
         data / "none.toml",

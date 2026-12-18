@@ -4,9 +4,13 @@ import pytest
 
 from memkeep.backend import LocalBackend
 from memkeep.daemon import Services
+from memkeep.models.canonical import Repo
 from memkeep.models.search import SearchRequest
 from memkeep.models.tools import MemkeepToolError
 from memkeep.search.lexical import fts_query, query_terms
+from memkeep.search.service import resolve_repo
+
+from conftest import clone_services  # isort: skip
 
 
 def _backend(svc: Services) -> LocalBackend:
@@ -127,8 +131,6 @@ def test_repo_resolution_errors(ingested: Services) -> None:
 
 
 def test_dense_index_incomplete_warning(ingested: Services, services_factory) -> None:  # type: ignore[no-untyped-def]
-    from conftest import clone_services
-
     svc = clone_services(ingested, ingested.data_dir.parent / "incomplete")
     svc.store.db.execute("UPDATE chunks SET embedded_model = NULL")
     res = _backend(svc).search(SearchRequest(query="sqlite-vec", repo="acme-billing"))
@@ -139,9 +141,6 @@ def test_dense_index_incomplete_warning(ingested: Services, services_factory) ->
 def test_repo_name_prefers_git_twin_during_ingest(services_factory) -> None:  # type: ignore[no-untyped-def]
     """Regression: mid-ingest, a repo exists as path: and git: twins until reconcile runs; a
     search by name must not fail with REPO_AMBIGUOUS in that window."""
-    from memkeep.models.canonical import Repo
-    from memkeep.search.service import resolve_repo
-
     svc = services_factory()
     svc.store.upsert_repo(
         Repo(repo_id="path:aaaa", name="acme-billing", root_path="C:\\w\\acme-billing")

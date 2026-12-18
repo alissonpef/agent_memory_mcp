@@ -149,41 +149,47 @@ mutation = st.one_of(
 )
 
 
-def _apply(lines: list[bytes], op: tuple[Any, ...]) -> list[bytes]:
-    if not lines and op[0] not in ("garbage", "record"):
-        return lines
-    kind = op[0]
-    if kind == "truncate":
-        data = b"".join(lines)
-        return [data[: op[1] % (len(data) + 1)]]
-    i = op[1] % max(len(lines), 1)
-    if kind == "flip":
-        data = bytearray(b"".join(lines))
-        if data:
-            data[op[1] % len(data)] = op[2]
-        return [bytes(data)]
-    if kind == "delete":
-        return lines[:i] + lines[i + 1 :]
-    if kind == "duplicate":
-        return lines[: i + 1] + lines[i:]
-    if kind == "garbage":
-        return [*lines[:i], op[2] + b"\n", *lines[i:]]
-    if kind == "record":
-        return [*lines[:i], json.dumps(op[2], default=str).encode() + b"\n", *lines[i:]]
-    # rewrite: set a key of an existing JSON line to a random value
+def _apply_rewrite(lines: list[bytes], idx: int, op: tuple[Any, ...]) -> list[bytes]:
     try:
-        obj = json.loads(lines[i])
+        obj = json.loads(lines[idx])
     except ValueError:
         return lines
-    if isinstance(obj, dict):
-        target = (
-            obj.get("payload")
-            if isinstance(obj.get("payload"), dict) and op[2] != "payload"
-            else obj
-        )
-        target[op[2]] = op[3]
-        lines = [*lines[:i], json.dumps(obj, default=str).encode() + b"\n", *lines[i + 1 :]]
-    return lines
+    if not isinstance(obj, dict):
+        return lines
+    target = (
+        obj.get("payload") if isinstance(obj.get("payload"), dict) and op[2] != "payload" else obj
+    )
+    target[op[2]] = op[3]
+    return [*lines[:idx], json.dumps(obj, default=str).encode() + b"\n", *lines[idx + 1 :]]
+
+
+def _apply_byte_mutation(lines: list[bytes], kind: str, op: tuple[Any, ...]) -> list[bytes]:
+    data = bytearray(b"".join(lines))
+    if kind == "truncate":
+        return [bytes(data[: op[1] % (len(data) + 1)])]
+    if data:
+        data[op[1] % len(data)] = op[2]
+    return [bytes(data)]
+
+
+def _apply(lines: list[bytes], op: tuple[Any, ...]) -> list[bytes]:
+    kind = op[0]
+    if not lines and kind not in ("garbage", "record"):
+        return lines
+    if kind in ("truncate", "flip"):
+        return _apply_byte_mutation(lines, kind, op)
+    i = op[1] % max(len(lines), 1)
+    if kind == "delete":
+        result = lines[:i] + lines[i + 1 :]
+    elif kind == "duplicate":
+        result = lines[: i + 1] + lines[i:]
+    elif kind == "garbage":
+        result = [*lines[:i], op[2] + b"\n", *lines[i:]]
+    elif kind == "record":
+        result = [*lines[:i], json.dumps(op[2], default=str).encode() + b"\n", *lines[i:]]
+    else:
+        result = _apply_rewrite(lines, i, op)
+    return result
 
 
 PARSERS = {

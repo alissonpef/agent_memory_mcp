@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -17,18 +18,23 @@ from memkeep.search.rerank import (
     make_reranker,
     overlap_score,
 )
-from memkeep.search.service import SearchService
+from memkeep.search.service import SearchRuntime, SearchService
 
 QUERY = "banco vetorial"
 
 
-def _svc(base: Services, **kw: object) -> SearchService:
+def _svc(base: Services, **kw: Any) -> SearchService:
+    reranker = kw.get("reranker")
+    reranker_factory = kw.get("reranker_factory")
     return SearchService(
         base.store,
         base.settings,
-        vectors=base.vectors,
-        embedder=base.embedder,
-        **kw,  # type: ignore[arg-type]
+        SearchRuntime(
+            vectors=base.vectors,
+            embedder=base.embedder,
+            reranker=reranker,  # type: ignore[arg-type]
+            reranker_factory=reranker_factory,  # type: ignore[arg-type]
+        ),
     )
 
 
@@ -164,7 +170,11 @@ def test_query_embedding_is_cached_per_query(seeded: Services) -> None:
         def embed_documents(self, texts: list[str]) -> list[list[float]]:
             return seeded.embedder.embed_documents(texts)
 
-    svc = SearchService(seeded.store, seeded.settings, vectors=seeded.vectors, embedder=Counting())
+    svc = SearchService(
+        seeded.store,
+        seeded.settings,
+        SearchRuntime(vectors=seeded.vectors, embedder=Counting()),
+    )
     for _ in range(3):
         svc.search(_req("off"), fallback_cwd="")
     assert Counting.calls == 1

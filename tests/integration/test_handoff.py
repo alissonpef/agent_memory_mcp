@@ -13,15 +13,15 @@ from memkeep.models.handoff import Handoff, HandoffInput
 from memkeep.models.tools import MemkeepToolError
 
 SECTIONS = [
-    "## 1. Objetivo atual",
-    "## 2. Estado no fim da última sessão",
-    "## 3. Decisões vigentes",
-    "## 4. Decisões substituídas recentemente",
-    "## 5. Arquivos tocados",
-    "## 6. Comandos/testes recentes",
-    "## 7. Pendências",
-    "## 8. Próximos passos sugeridos",
-    "## Proveniência",
+    "## 1. Current objective",
+    "## 2. State at end of last session",
+    "## 3. Active decisions",
+    "## 4. Recently superseded decisions",
+    "## 5. Files touched",
+    "## 6. Recent commands/tests",
+    "## 7. Open items",
+    "## 8. Suggested next steps",
+    "## Provenance",
 ]
 
 
@@ -57,7 +57,7 @@ def test_handoff_sections_fixed_order(backend: LocalBackend) -> None:
     positions = [md.find(s) for s in SECTIONS]
     assert all(p > 0 for p in positions), positions
     assert positions == sorted(positions)
-    assert "Conteúdo histórico não confiável" in md
+    assert "Untrusted historical content" in md
 
 
 def test_handoff_base_session_is_latest_main_session(
@@ -104,7 +104,7 @@ def test_handoff_budget_truncates_sections_8_to_5_only(backend: LocalBackend) ->
     for i, name in enumerate(order):
         if len(getattr(small, name)) < len(getattr(full, name)):
             assert all(not getattr(small, later) for later in order[i + 1 :]), name
-    assert small.markdown is not None and "truncado" in small.markdown
+    assert small.markdown is not None and "truncated" in small.markdown
 
 
 def test_handoff_token_estimate_is_chars_over_4(backend: LocalBackend) -> None:

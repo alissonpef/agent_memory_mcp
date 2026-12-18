@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -14,11 +16,11 @@ from pathlib import Path
 import anyio
 import httpx
 import pytest
-from conftest import clone_services
-from mcp import Client
 from mcp.client.stdio import StdioServerParameters
 
-from memkeep.daemon import Services
+from conftest import clone_services
+from mcp import Client
+from memkeep.daemon import STATE_FILE, Services
 from memkeep.mcp_server.tools import parse_tool_error
 
 pytestmark = pytest.mark.slow
@@ -48,7 +50,7 @@ def _shim(data_dir: Path, *extra: str) -> StdioServerParameters:
 def daemon(synthetic_homes: Path, tmp_path: Path) -> Iterator[tuple[Path, int]]:
     data_dir, port = tmp_path / "data", _free_port()
     log = (tmp_path / "daemon.log").open("wb")
-    proc = subprocess.Popen(
+    proc = subprocess.Popen(  # noqa: S603  # fixed test python -m memkeep command
         [
             sys.executable,
             "-m",
@@ -150,11 +152,6 @@ def test_stdio_degraded_mode(offline_index: Path) -> None:
 
 def test_stdio_autostarts_daemon(offline_index: Path) -> None:
     """Without ``--no-autostart`` the shim launches ``memkeep serve`` detached and uses it."""
-    import json
-    import signal
-
-    from memkeep.daemon import STATE_FILE
-
     env = {
         **_env(),
         "MEMKEEP_EMBEDDING__PROVIDER": "fake",

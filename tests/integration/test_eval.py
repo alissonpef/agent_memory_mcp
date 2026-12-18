@@ -10,7 +10,13 @@ from typer.testing import CliRunner
 
 from memkeep.cli import app
 from memkeep.config import load_settings
-from memkeep.eval.runner import EvalReport, check_gates, ci_baseline_payload, run_eval
+from memkeep.eval.runner import (
+    EvalReport,
+    EvalRunOptions,
+    check_gates,
+    ci_baseline_payload,
+    run_eval,
+)
 from memkeep.eval.tracking import Tracker, compare
 
 DATASET = Path("datasets/synthetic/v1")
@@ -26,7 +32,7 @@ def smoke(tmp_path_factory: pytest.TempPathFactory) -> tuple[EvalReport, Tracker
         profile="smoke",
         tracker=tracker,
         settings=load_settings(None, {"data_dir": str(base / "d")}),
-        scratch=base / "scratch",
+        options=EvalRunOptions(scratch=base / "scratch"),
     )
     return report, tracker, base
 
@@ -158,8 +164,7 @@ def test_latency_suite_alone_logs_latency_runs(tmp_path: Path) -> None:
         profile="smoke",
         tracker=tracker,
         settings=load_settings(None, {"data_dir": str(tmp_path / "d")}),
-        scratch=tmp_path / "scratch",
-        suites=("latency",),
+        options=EvalRunOptions(scratch=tmp_path / "scratch", suites=("latency",)),
     )
     experiments = {e for e, _, _ in tracker.runs}
     assert experiments == {"memkeep-latency"}

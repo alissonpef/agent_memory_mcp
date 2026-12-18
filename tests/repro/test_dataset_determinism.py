@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import subprocess
@@ -25,10 +26,11 @@ STRUCTURAL_OPAQUE_KEYS = frozenset({"signature", "encrypted_content"})
 
 
 def _generate(out: Path) -> None:
-    subprocess.run(
+    subprocess.run(  # noqa: S603  # fixed python -m memkeep.eval.synthetic command
         [
             sys.executable,
-            str(REPO_ROOT / "scripts" / "gen_synthetic.py"),
+            "-m",
+            "memkeep.eval.synthetic",
             "--seed",
             SEED,
             "--out",
@@ -63,8 +65,6 @@ def test_same_seed_same_bytes(tmp_path: Path) -> None:
     assert set(manifest["files"]) == set(_tree(SYNTHETIC_V1)) - {"MANIFEST.json"}
     for rel, entry in manifest["files"].items():
         if "sha256" in entry:
-            import hashlib
-
             assert (
                 hashlib.sha256((SYNTHETIC_V1 / rel).read_bytes()).hexdigest() == entry["sha256"]
             ), rel
@@ -91,7 +91,7 @@ def _dataset_strings(path: Path) -> Iterator[tuple[str | None, str]]:
                 r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")
             ]
             for t in tables:
-                for row in con.execute(f'SELECT * FROM "{t}"'):
+                for row in con.execute(f'SELECT * FROM "{t}"'):  # noqa: S608  # t from sqlite_master
                     for v in row:
                         if isinstance(v, str):
                             yield t, v

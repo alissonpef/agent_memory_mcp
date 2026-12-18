@@ -6,11 +6,12 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from conftest import clone_services, start_pending_review
 from fastapi.testclient import TestClient
 
+from conftest import clone_services, start_pending_review
 from memkeep.backend import LocalBackend
 from memkeep.daemon import Services
+from memkeep.metrics import METRICS, SEARCH_LATENCY
 from memkeep.web.app import create_app
 from memkeep.web.security import COOKIE_NAME, load_or_create_token
 
@@ -37,8 +38,8 @@ def test_decisions_page_shows_active_title_and_superseded_marker(
     assert page.status_code == 200
     html = page.text
     assert "Usar sqlite-vec como banco vetorial" in html  # D-acme-003
-    assert "D-acme-001" in html and "substituída" in html
-    assert "por <code>D-acme-003</code>" in html
+    assert "D-acme-001" in html and "superseded" in html
+    assert "by <code>D-acme-003</code>" in html
     assert 'href="/decisions/D-acme-003"' in html
     only_active = client.get("/decisions", params={"repo": "acme-billing", "status": "active"})
     assert "D-acme-001" not in only_active.text and "D-acme-003" in only_active.text
@@ -60,10 +61,10 @@ def test_review_page_lists_open_items_and_post_resolves(
     env: tuple[Services, TestClient, str],
 ) -> None:
     svc, client, _ = env
-    assert "Nada para revisar" in client.get("/review").text
+    assert "Nothing to review" in client.get("/review").text
     _, review_id = start_pending_review(svc, title="Usar httpx <b>x</b>")
     html = client.get("/review").text
-    assert "1 item(ns) aberto(s)" in html
+    assert "1 open item(s)" in html
     assert "Usar httpx &lt;b&gt;x&lt;/b&gt;" in html and "<b>x</b>" not in html  # untrusted text
     r = client.post(
         f"/review/{review_id}",
@@ -72,7 +73,7 @@ def test_review_page_lists_open_items_and_post_resolves(
         follow_redirects=False,
     )
     assert r.status_code == 303 and "edited" in r.headers["location"]
-    assert "Nada para revisar" in client.get("/review").text
+    assert "Nothing to review" in client.get("/review").text
     titles = {d["title"] for d in svc.db.query("SELECT title FROM decisions")}
     assert "Titulo corrigido" in titles
     bad = client.post(
@@ -160,7 +161,7 @@ def test_status_page_and_fragment_show_operational_state(
     svc, client, _ = env
     page = client.get("/status")
     assert page.status_code == 200
-    assert 'hx-get="/status/fragment"' in page.text and "Atraso do índice" in page.text
+    assert 'hx-get="/status/fragment"' in page.text and "Index lag" in page.text
     frag = client.get("/status/fragment")
     assert frag.status_code == 200 and "<html" not in frag.text and "Embedder" in frag.text
     svc.db.execute(
@@ -171,8 +172,6 @@ def test_status_page_and_fragment_show_operational_state(
 
 
 def test_metrics_endpoint_exposes_prometheus_series(env: tuple[Services, TestClient, str]) -> None:
-    from memkeep.metrics import METRICS, SEARCH_LATENCY
-
     _, client, token = env
     auth = {"authorization": f"Bearer {token}"}
     assert client.get("/api/metrics").status_code == 401  # token required, like the rest

@@ -10,8 +10,8 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from conftest import build_test_services
 
+from conftest import build_test_services
 from memkeep.backend import LocalBackend
 from memkeep.daemon import Daemon, Services
 from memkeep.models.search import SearchMemoryInput
@@ -30,7 +30,8 @@ def live_home(synthetic_homes: Path, tmp_path: Path) -> Path:
 @pytest.fixture
 def daemon(live_home: Path, tmp_path: Path) -> Iterator[tuple[Daemon, Services]]:
     svc = build_test_services(tmp_path / "data")
-    d = Daemon(svc, discover_agent_roots([live_home]), watch=True, debounce_s=0.2, embed=False)
+    svc.settings.sources.debounce_s = 0.2
+    d = Daemon(svc, discover_agent_roots([live_home]), watch=True, embed=False)
     d.start()
     assert d.wait_idle(60), "initial scan did not finish"
     yield d, svc
@@ -78,9 +79,8 @@ def test_append_visible_in_lexical_search_under_5s(
 
 def test_poll_picks_up_changes_without_watcher(live_home: Path, tmp_path: Path) -> None:
     svc = build_test_services(tmp_path / "data")
-    d = Daemon(
-        svc, discover_agent_roots([live_home]), watch=False, poll_interval_s=0.3, embed=False
-    )
+    svc.settings.sources.poll_interval_s = 0.3
+    d = Daemon(svc, discover_agent_roots([live_home]), watch=False, embed=False)
     try:
         d.start()
         assert d.wait_idle(60)
