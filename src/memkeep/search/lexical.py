@@ -7,27 +7,28 @@ terms are joined with ``OR``, and code identifiers add their parts (``getHandoff
 
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from memkeep.store.db import Database
+from memkeep.store.db import Database, RowLike
 
 _WORD_RE = re.compile(r"[\w$]+(?:[./:\-][\w$]+)*", re.UNICODE)
 _CAMEL_RE = re.compile(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|\d+")
 _SPLIT_RE = re.compile(r"[./:\-_$]+")
 MAX_TERMS = 32
 
-CHUNK_BM25 = "bm25(chunks_fts, 2.0, 1.0, 1.5)"  # title, text, ident
-DECISION_BM25 = "bm25(decisions_fts, 2.0, 1.0, 0.5, 1.0)"  # title, statement, rationale, topic
-
 
 def _fold(s: str) -> str:
     return "".join(
         c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c)
     ).casefold()
+
+
+MIN_TERM_LEN = 2
 
 
 def query_terms(text: str) -> list[str]:
@@ -41,7 +42,7 @@ def query_terms(text: str) -> list[str]:
                 candidates.extend(_CAMEL_RE.findall(piece) or [piece])
         for c in candidates:
             f = _fold(c)
-            if len(f) >= 2 or f.isdigit():
+            if len(f) >= MIN_TERM_LEN or f.isdigit():
                 out.setdefault(f, None)
     return list(out)[:MAX_TERMS]
 
@@ -64,29 +65,65 @@ class ChunkFilter:
     include_sidechains: bool = False
     extra: dict[str, Any] = field(default_factory=dict)
 
-    def sql(self, alias: str = "c") -> tuple[str, list[Any]]:
-        conds: list[str] = []
-        params: list[Any] = []
-        if self.repo_id is not None:
-            conds.append(f"{alias}.repo_id = ?")
-            params.append(self.repo_id)
-        if self.branch is not None:
-            conds.append(f"{alias}.branch = ?")
-            params.append(self.branch)
-        if self.agents:
-            conds.append(f"{alias}.agent IN ({', '.join('?' for _ in self.agents)})")
-            params.extend(self.agents)
-        if self.since:
-            conds.append(f"{alias}.ts_end >= ?")
-            params.append(self.since)
-        if self.until:
-            conds.append(f"{alias}.ts_start <= ?")
-            params.append(self.until)
-        if not self.include_discarded:
-            conds.append(f"{alias}.is_active = 1")
-        if not self.include_sidechains:
-            conds.append(f"{alias}.is_sidechain = 0")
-        return (" AND ".join(conds) or "1=1"), params
+    def filter_params(self) -> tuple[Any, ...]:
+        agents_json = json.dumps(list(self.agents)) if self.agents else ""
+        return (
+            self.repo_id,
+            self.repo_id,
+            self.branch,
+            self.branch,
+            agents_json,
+            agents_json,
+            self.since,
+            self.since,
+            self.until,
+            self.until,
+            1 if self.include_discarded else 0,
+            1 if self.include_sidechains else 0,
+        )
+
+
+@dataclass(frozen=True)
+class DecisionFilter:
+    """Scope filters for full-text decision search."""
+
+    repo_id: str | None = None
+    statuses: Sequence[str] = ("active",)
+    branch: str | None = None
+    limit: int = 10
+
+
+def count_active_chunks(db: Database, flt: ChunkFilter) -> tuple[int, int]:
+    """Return ``(total_active, embedded_active)`` matching ``flt``."""
+    row = db.query_one(
+        """SELECT COUNT(*), SUM(c.embedded_model IS NOT NULL) FROM chunks c
+           WHERE (? IS NULL OR c.repo_id = ?)
+             AND (? IS NULL OR c.branch = ?)
+             AND (? = '' OR c.agent IN (SELECT value FROM json_each(?)))
+             AND (? IS NULL OR c.ts_end >= ?)
+             AND (? IS NULL OR c.ts_start <= ?)
+             AND (? = 1 OR c.is_active = 1)
+             AND (? = 1 OR c.is_sidechain = 0)
+             AND c.is_active = 1""",
+        flt.filter_params(),
+    )
+    return (int(row[0]), int(row[1] or 0)) if row else (0, 0)
+
+
+def iter_active_chunks(db: Database, flt: ChunkFilter) -> Sequence[RowLike]:
+    """Fetch active chunks matching ``flt`` without interpolation."""
+    return db.query(
+        """SELECT chunk_id, title, text, message_ids, ts_end FROM chunks c
+           WHERE (? IS NULL OR c.repo_id = ?)
+             AND (? IS NULL OR c.branch = ?)
+             AND (? = '' OR c.agent IN (SELECT value FROM json_each(?)))
+             AND (? IS NULL OR c.ts_end >= ?)
+             AND (? IS NULL OR c.ts_start <= ?)
+             AND (? = 1 OR c.is_active = 1)
+             AND (? = 1 OR c.is_sidechain = 0)
+             AND c.is_active = 1""",
+        flt.filter_params(),
+    )
 
 
 def search_chunks(
@@ -96,42 +133,44 @@ def search_chunks(
     match = fts_query(query)
     if match is None:
         return []
-    where, params = flt.sql("c")
     rows = db.query(
-        f"""SELECT c.chunk_id, {CHUNK_BM25} AS score
+        """SELECT c.chunk_id, bm25(chunks_fts, 2.0, 1.0, 1.5) AS score
             FROM chunks_fts JOIN chunks c ON c.chunk_rowid = chunks_fts.rowid
-            WHERE chunks_fts MATCH ? AND {where}
+            WHERE chunks_fts MATCH ?
+              AND (? IS NULL OR c.repo_id = ?)
+              AND (? IS NULL OR c.branch = ?)
+              AND (? = '' OR c.agent IN (SELECT value FROM json_each(?)))
+              AND (? IS NULL OR c.ts_end >= ?)
+              AND (? IS NULL OR c.ts_start <= ?)
+              AND (? = 1 OR c.is_active = 1)
+              AND (? = 1 OR c.is_sidechain = 0)
             ORDER BY score ASC, c.ts_end DESC LIMIT ?""",
-        [match, *params, limit],
+        [match, *flt.filter_params(), limit],
     )
     return [(r[0], float(r[1])) for r in rows]
 
 
-def search_decisions(
-    db: Database,
-    query: str,
-    *,
-    repo_id: str | None,
-    statuses: Sequence[str],
-    branch: str | None,
-    limit: int,
-) -> list[tuple[str, float]]:
+def search_decisions(db: Database, query: str, flt: DecisionFilter) -> list[tuple[str, float]]:
+    """``(decision_id, bm25)`` best first."""
     match = fts_query(query)
     if match is None:
         return []
-    conds = [f"d.status IN ({', '.join('?' for _ in statuses)})"]
-    params: list[Any] = [*statuses]
-    if repo_id is not None:
-        conds.append("d.repo_id = ?")
-        params.append(repo_id)
-    if branch is not None:
-        conds.append("(d.branch = ? OR d.branch IS NULL)")
-        params.append(branch)
     rows = db.query(
-        f"""SELECT d.decision_id, {DECISION_BM25} AS score
+        """SELECT d.decision_id, bm25(decisions_fts, 2.0, 1.0, 0.5, 1.0) AS score
             FROM decisions_fts JOIN decisions d ON d.decision_rowid = decisions_fts.rowid
-            WHERE decisions_fts MATCH ? AND {" AND ".join(conds)}
+            WHERE decisions_fts MATCH ?
+              AND d.status IN (SELECT value FROM json_each(?))
+              AND (? IS NULL OR d.repo_id = ?)
+              AND (? IS NULL OR d.branch = ? OR d.branch IS NULL)
             ORDER BY score ASC, d.valid_from DESC LIMIT ?""",
-        [match, *params, limit],
+        (
+            match,
+            json.dumps(list(flt.statuses)),
+            flt.repo_id,
+            flt.repo_id,
+            flt.branch,
+            flt.branch,
+            flt.limit,
+        ),
     )
     return [(r[0], float(r[1])) for r in rows]

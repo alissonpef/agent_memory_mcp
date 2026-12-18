@@ -19,7 +19,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from memkeep.llm.gateway import LlmCallError, LlmGateway
+from memkeep.llm.gateway import CallTarget, LlmCallError, LlmGateway
 from memkeep.llm.ratelimit import RateLimitedError
 from memkeep.models.guards import RedactedText
 from memkeep.models.handoff import CurrentState, Handoff, NextStep, SourcedText
@@ -71,6 +71,9 @@ class Sources:
     texts: Mapping[str, str]  # message_id -> full text
 
 
+MIN_HARD_TOKEN_LEN = 2
+
+
 def _fold(text: str) -> str:
     nfd = unicodedata.normalize("NFD", text.casefold())
     return "".join(c for c in nfd if not unicodedata.combining(c))
@@ -79,9 +82,9 @@ def _fold(text: str) -> str:
 def sentence_problem(sentence: str, source: str) -> str | None:
     """Why ``sentence`` is not supported by ``source``, or ``None`` when it is."""
     s, src = _fold(sentence), _fold(source)
-    for tok in _HARD.findall(s):
-        tok = tok.strip(".,:;-/")
-        if len(tok) >= 2 and tok not in src:
+    for raw_tok in _HARD.findall(s):
+        tok = raw_tok.strip(".,:;-/")
+        if len(tok) >= MIN_HARD_TOKEN_LEN and tok not in src:
             return "unsupported_token"
     words = _WORD.findall(s)
     if words:
@@ -168,9 +171,7 @@ def rewrite_sections(h: Handoff, msgs: Sequence[Any], gateway: LlmGateway) -> st
             HandoffSummary,
             system=SYSTEM,
             user=render_input(src),
-            purpose="handoff_summary",
-            repo_id=h.repo.repo_id,
-            local_only=True,
+            target=CallTarget("handoff_summary", h.repo.repo_id, local_only=True),
         )
     except (MemkeepToolError, LlmCallError, RateLimitedError) as exc:
         log.warning("llm summary unavailable: %s", type(exc).__name__)

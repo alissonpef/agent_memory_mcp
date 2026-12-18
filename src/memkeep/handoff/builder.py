@@ -1,40 +1,37 @@
-"""``HandoffBuilder.build(HandoffInput) -> Handoff``: extractive and deterministic (PRD 5.7.2).
-
-Everything comes from the index, never from an LLM: the base session is the most recent main
-session of the repo/branch (no subagents, no manual notes), and only messages on its active
-branch are read. Sections 5 and 6 look at the last ``lookback_sessions`` sessions. When the
-Markdown exceeds ``max_tokens`` the builder drops items from section 8, then 7, 6 and 5;
-sections 1 to 4 are never cut (PRD 5.13).
-"""
+"""``HandoffBuilder.build(HandoffInput) -> Handoff``: extractive and deterministic (PRD 5.7.2)."""
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Any
 
 from memkeep import __version__
+from memkeep.backend_ops import new_id
 from memkeep.config import Settings
 from memkeep.handoff.llm_summary import rewrite_sections
+from memkeep.handoff.queries import (
+    LookbackQuery,
+    parse_calls,
+    parse_dt,
+    query_activity,
+    query_decisions,
+    query_lookback_sessions,
+    query_redactions,
+)
 from memkeep.handoff.render import estimate_tokens, render_markdown
 from memkeep.llm.gateway import LlmGateway
 from memkeep.models.canonical import Repo
 from memkeep.models.handoff import (
-    ActiveDecisionItem,
     BaseSession,
-    CommandItem,
     CurrentState,
-    FileTouched,
     Handoff,
     HandoffInput,
     HandoffRepo,
     NextStep,
     OpenItem,
     SourcedText,
-    SupersededItem,
 )
 from memkeep.models.tools import MemkeepToolError
 from memkeep.search.service import resolve_branch, resolve_repo
@@ -43,15 +40,12 @@ from memkeep.timeutil import parse_ts, utcnow
 
 OBJECTIVE_MAX = 600
 STATE_MAX = 1200
-MAX_ACTIVE_DECISIONS = 10
-MAX_SUPERSEDED = 10
-MAX_FILES = 20
-MAX_COMMANDS = 10
 MAX_OPEN_ITEMS = 10
 MAX_NEXT_STEPS = 6
+MAX_STEP_CHARS = 300
+MIN_STEP_LEN = 4
 LIVE_IDLE_SECONDS = 1800
 
-_FILE_OPS = {"file_edit": "edit", "file_read": "read"}
 _DONE = {"completed", "complete", "done", "cancelled", "canceled", "success"}
 _NEXT_MARKERS = re.compile(
     r"(pr[oó]xim[oa]s?\s+passos?|next\s+steps?|\btodo\b|\bfalta(?:m)?\b|\bpendente|\bpending\b|\bremaining\b)",
@@ -60,28 +54,10 @@ _NEXT_MARKERS = re.compile(
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
 _BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 
-# A session that can serve as the base: main thread of a real agent with some active content.
-_MAIN_SESSION = (
-    "s.repo_id = ? AND s.tombstoned = 0 AND s.parent_session_id IS NULL AND s.is_sidechain = 0 "
-    "AND s.agent != 'manual' AND s.format_version NOT IN ('placeholder', 'manual') "
-    "AND s.active_message_count > 0"
-)
-
 
 def _clip(text: str, limit: int) -> str:
     text = text.strip()
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
-
-
-def _calls(raw: str | None) -> list[dict[str, Any]]:
-    if not raw:
-        return []
-    data = json.loads(raw)
-    return [c for c in data if isinstance(c, dict) and not c.get("echo")]
-
-
-def _dt(value: str | None) -> datetime:
-    return parse_ts(value) or utcnow()
 
 
 @dataclass
@@ -91,6 +67,37 @@ class _Ctx:
     warnings: list[str] = field(default_factory=list)
 
 
+def _plan_entries(args: dict[str, Any]) -> list[tuple[str, str | None]]:
+    out: list[tuple[str, str | None]] = []
+    for key in ("todos", "plan", "steps"):
+        value = args.get(key)
+        if not isinstance(value, list):
+            continue
+        for item in value:
+            if isinstance(item, str) and item.strip():
+                out.append((item.strip(), None))
+            elif isinstance(item, dict):
+                text = (
+                    item.get("content")
+                    or item.get("description")
+                    or item.get("step")
+                    or item.get("title")
+                )
+                status = item.get("status")
+                if isinstance(text, str) and text.strip():
+                    out.append((text.strip(), status if isinstance(status, str) else None))
+    return out
+
+
+def _add_step(out: list[NextStep], seen: set[str], text: str, message_id: str) -> None:
+    text = text.strip().rstrip(":").strip()
+    key = text.casefold()
+    if len(text) < MIN_STEP_LEN or key in seen:
+        return
+    seen.add(key)
+    out.append(NextStep(text=_clip(text, MAX_STEP_CHARS), source_message_id=message_id))
+
+
 class HandoffBuilder:
     def __init__(self, store: Store, settings: Settings, gateway: LlmGateway | None = None) -> None:
         self.store = store
@@ -98,9 +105,9 @@ class HandoffBuilder:
         self.gateway = gateway
         self.db = store.db
 
-    # ------------------------------------------------------------------ public
-    def build(self, req: HandoffInput, *, fallback_cwd: str | None = None) -> Handoff:
-        base_row = None
+    def _resolve_scope(
+        self, req: HandoffInput, fallback_cwd: str | None
+    ) -> tuple[_Ctx, Any | None]:
         if req.session_id:
             base_row = self.store.get_session(req.session_id)
             if base_row is None or base_row["tombstoned"] or base_row["repo_id"] is None:
@@ -116,79 +123,73 @@ class HandoffBuilder:
                     raise MemkeepToolError(
                         "INVALID_ARGUMENT", "session_id belongs to another repository"
                     )
-            branch: str | None = base_row["git_branch"]
-            warnings: list[str] = []
-        else:
-            repo = resolve_repo(self.store, req.repo, req.cwd, fallback_cwd)
-            branch, warnings = resolve_branch(req.branch, req.cwd or fallback_cwd)
-        ctx = _Ctx(repo=repo, branch=branch, warnings=list(warnings))
+            return _Ctx(repo=repo, branch=base_row["git_branch"]), base_row
+        repo = resolve_repo(self.store, req.repo, req.cwd, fallback_cwd)
+        branch, warnings = resolve_branch(req.branch, req.cwd or fallback_cwd)
+        return _Ctx(repo=repo, branch=branch, warnings=list(warnings)), None
 
-        sessions = self._sessions(ctx, req, base_row)
+    def _populate_base_sections(
+        self, h: Handoff, req: HandoffInput, ctx: _Ctx, base_row: Any
+    ) -> None:
+        msgs = self._active_messages(base_row["session_id"])
+        h.base_session = self._base_session(base_row)
+        h.objective = self._objective(base_row, msgs)
+        h.current_state = self._current_state(msgs)
+        h.open_items = self._open_items(msgs)
+        h.next_steps = self._next_steps(msgs)
+        if req.summary_mode == "llm":
+            ctx.warnings.append(self._llm_summary(h, msgs))
+        redacted_base = sum(int(m["redaction_count"]) for m in msgs)
+        if redacted_base:
+            ctx.warnings.append(f"{redacted_base} redacted secrets in this session")
+        if base_row["branch_source"] != "native":
+            ctx.warnings.append(f"inferred branch ({base_row['branch_source']})")
+        if h.base_session.status == "live":
+            ctx.warnings.append("base session is live")
+
+    def build(self, req: HandoffInput, *, fallback_cwd: str | None = None) -> Handoff:
+        ctx, base_row = self._resolve_scope(req, fallback_cwd)
+        sessions = query_lookback_sessions(
+            self.db,
+            LookbackQuery(
+                repo_id=ctx.repo.repo_id,
+                branch=ctx.branch,
+                agents=req.from_agents,
+                base_row=base_row,
+                lookback_sessions=req.lookback_sessions,
+            ),
+        )
         if base_row is None and sessions:
             base_row = sessions[0]
         if ctx.branch is None and base_row is not None:
             ctx.branch = base_row["git_branch"]
         lookback_ids = [s["session_id"] for s in sessions]
-
         h = Handoff(
-            handoff_id=_new_handoff_id(),
+            handoff_id=new_id("H"),
             generated_at=utcnow(),
-            repo=HandoffRepo(repo_id=repo.repo_id, name=repo.name),
+            repo=HandoffRepo(repo_id=ctx.repo.repo_id, name=ctx.repo.name),
             branch=ctx.branch,
             branch_source=base_row["branch_source"] if base_row is not None else "unknown",
             sessions_considered=lookback_ids,
         )
         if base_row is None:
-            ctx.warnings.append("no_sessions: nenhuma sessão indexada para este repositório/branch")
+            ctx.warnings.append("no_sessions: no indexed sessions for this repository/branch")
         else:
-            base_id = base_row["session_id"]
-            msgs = self._active_messages(base_id)
-            h.base_session = self._base_session(base_row)
-            h.objective = self._objective(base_row, msgs)
-            h.current_state = self._current_state(msgs)
-            h.open_items = self._open_items(msgs)
-            h.next_steps = self._next_steps(msgs)
-            if req.summary_mode == "llm":
-                ctx.warnings.append(self._llm_summary(h, msgs))
-            redacted_base = sum(int(m["redaction_count"]) for m in msgs)
-            if redacted_base:
-                ctx.warnings.append(f"{redacted_base} segredos redigidos nesta sessão")
-            if base_row["branch_source"] != "native":
-                ctx.warnings.append(f"branch inferido ({base_row['branch_source']})")
-            if h.base_session.status == "live":
-                ctx.warnings.append("sessão base em andamento (live)")
-        h.active_decisions, h.recently_superseded = self._decisions(ctx)
-        h.files_touched, h.recent_commands = self._activity(ctx, lookback_ids)
-        h.redacted_secrets = self._redactions(lookback_ids)
+            self._populate_base_sections(h, req, ctx, base_row)
+        h.active_decisions, h.recently_superseded = query_decisions(
+            self.db, ctx.repo.repo_id, ctx.branch
+        )
+        h.files_touched, h.recent_commands = query_activity(self.store, ctx.repo, lookback_ids)
+        h.redacted_secrets = query_redactions(self.db, lookback_ids)
         h.warnings = ctx.warnings
         return self._finish(h, req)
 
     def _llm_summary(self, h: Handoff, msgs: Sequence[Any]) -> str:
-        """Sections 1, 2 and 8 through the local model; the extractive text on any failure."""
         if self.gateway is None:
             return "llm_summary_unavailable: no LLM gateway; extractive sections kept"
         return rewrite_sections(h, msgs, self.gateway) or (
-            "summary_mode=llm: seções 1, 2 e 8 reescritas pelo modelo local (citações validadas)"
+            "summary_mode=llm: sections 1, 2, and 8 rewritten by local model (citations validated)"
         )
-
-    # ------------------------------------------------------------------ sessions
-    def _sessions(self, ctx: _Ctx, req: HandoffInput, base_row: Any) -> list[Any]:
-        sql = f"SELECT s.* FROM sessions s WHERE {_MAIN_SESSION}"
-        params: list[Any] = [ctx.repo.repo_id]
-        if ctx.branch:
-            sql += " AND s.git_branch = ?"
-            params.append(ctx.branch)
-        if req.from_agents:
-            sql += f" AND s.agent IN ({', '.join('?' for _ in req.from_agents)})"
-            params.extend(req.from_agents)
-        if base_row is not None:
-            sql += " AND COALESCE(s.ended_at, s.started_at) <= ? AND s.session_id != ?"
-            params += [base_row["ended_at"] or base_row["started_at"], base_row["session_id"]]
-        sql += " ORDER BY COALESCE(s.ended_at, s.started_at) DESC, s.session_id DESC LIMIT ?"
-        limit = req.lookback_sessions - (1 if base_row is not None else 0)
-        params.append(limit)
-        rows = self.db.query(sql, params) if limit > 0 else []
-        return ([base_row] if base_row is not None else []) + list(rows)
 
     def _active_messages(self, session_id: str) -> list[Any]:
         return self.db.query(
@@ -208,14 +209,13 @@ class HandoffBuilder:
         return BaseSession(
             session_id=row["session_id"],
             agent=row["agent"],
-            started_at=_dt(row["started_at"]),
+            started_at=parse_dt(row["started_at"]),
             ended_at=parse_ts(row["ended_at"]),
             status="live" if live else "closed",
             active_messages=row["active_message_count"],
             discarded_messages=row["discarded_message_count"],
         )
 
-    # ------------------------------------------------------------------ sections 1, 2
     @staticmethod
     def _objective(base: Any, msgs: Sequence[Any]) -> SourcedText | None:
         prompts = [
@@ -251,40 +251,35 @@ class HandoffBuilder:
             text=_clip(last["text"], STATE_MAX), source_message_ids=[last["message_id"]]
         )
 
-    # ------------------------------------------------------------------ sections 7, 8
-    def _open_items(self, msgs: Sequence[Any]) -> list[OpenItem]:
-        items: list[OpenItem] = []
-        plan = None
+    def _plan_open_items(self, msgs: Sequence[Any]) -> list[OpenItem]:
         for m in reversed(msgs):
-            calls = [c for c in _calls(m["tool_calls_json"]) if c.get("canonical_kind") == "plan"]
-            if any(_plan_entries(c.get("args_redacted") or {}) for c in calls):
-                plan = (m, calls)
-                break
-        if plan is not None:
-            m, calls = plan
-            for c in calls:
-                for text, status in _plan_entries(c.get("args_redacted") or {}):
-                    if status is None or status.lower() not in _DONE:
-                        items.append(
-                            OpenItem(
-                                text=text, source="todo_tool", source_message_id=m["message_id"]
-                            )
-                        )
-        last_user = None
+            calls = [
+                c for c in parse_calls(m["tool_calls_json"]) if c.get("canonical_kind") == "plan"
+            ]
+            if not any(_plan_entries(c.get("args_redacted") or {}) for c in calls):
+                continue
+            return [
+                OpenItem(text=text, source="todo_tool", source_message_id=m["message_id"])
+                for c in calls
+                for text, status in _plan_entries(c.get("args_redacted") or {})
+                if status is None or status.lower() not in _DONE
+            ]
+        return []
+
+    def _open_items(self, msgs: Sequence[Any]) -> list[OpenItem]:
+        items = self._plan_open_items(msgs)
         for m in reversed(msgs):
             if m["role"] == "assistant" and m["kind"] == "text" and (m["text"] or "").strip():
                 break
             if m["role"] == "user" and m["kind"] == "text" and (m["text"] or "").strip():
-                last_user = m
-                break
-        if last_user is not None:
-            items.append(
-                OpenItem(
-                    text=_clip(" ".join(last_user["text"].split()), 300),
-                    source="user_request",
-                    source_message_id=last_user["message_id"],
+                items.append(
+                    OpenItem(
+                        text=_clip(" ".join(m["text"].split()), MAX_STEP_CHARS),
+                        source="user_request",
+                        source_message_id=m["message_id"],
+                    )
                 )
-            )
+                break
         return items[:MAX_OPEN_ITEMS]
 
     def _next_steps(self, msgs: Sequence[Any]) -> list[NextStep]:
@@ -312,147 +307,6 @@ class HandoffBuilder:
                 in_list = in_list and bullet
         return out[:MAX_NEXT_STEPS]
 
-    # ------------------------------------------------------------------ sections 3, 4
-    def _decisions(self, ctx: _Ctx) -> tuple[list[ActiveDecisionItem], list[SupersededItem]]:
-        def scope(a: str) -> str:
-            sql = f"{a}.repo_id = ?"
-            return sql + (f" AND ({a}.branch IS NULL OR {a}.branch = ?)" if ctx.branch else "")
-
-        params: list[Any] = [ctx.repo.repo_id] + ([ctx.branch] if ctx.branch else [])
-        active = []
-        for d in self.db.query(
-            f"SELECT * FROM decisions d WHERE {scope('d')} AND d.status = 'active' "
-            "ORDER BY valid_from DESC, decision_id DESC LIMIT ?",
-            [*params, MAX_ACTIVE_DECISIONS],
-        ):
-            active.append(
-                ActiveDecisionItem(
-                    decision_id=d["decision_id"],
-                    title=d["title"],
-                    statement=d["statement"],
-                    since=_dt(d["valid_from"]),
-                    evidence=self._evidence(d["decision_id"]),
-                )
-            )
-        superseded = []
-        for d in self.db.query(
-            f"""SELECT d.*, n.title AS new_title FROM decisions d
-                LEFT JOIN decisions n ON n.decision_id = d.superseded_by
-                WHERE {scope("d")}
-                AND d.status = 'superseded' ORDER BY d.valid_to DESC, d.decision_id DESC LIMIT ?""",
-            [*params, MAX_SUPERSEDED],
-        ):
-            superseded.append(
-                SupersededItem(
-                    decision_id=d["decision_id"],
-                    title=d["title"],
-                    superseded_by=d["superseded_by"],
-                    superseded_by_title=d["new_title"] or "",
-                    at=_dt(d["valid_to"]),
-                )
-            )
-        return active, superseded
-
-    def _evidence(self, decision_id: str) -> str:
-        row = self.db.query_one(
-            """SELECT m.agent, m.session_id, m.native_id FROM decision_evidence e
-               JOIN messages m ON m.message_id = e.message_id WHERE e.decision_id = ?
-               ORDER BY m.ts LIMIT 1""",
-            (decision_id,),
-        )
-        if row is None:
-            return "—"
-        session = row["session_id"].split(":", 1)[-1]
-        return f"{row['agent']}/{session}#{row['native_id']}"
-
-    # ------------------------------------------------------------------ sections 5, 6
-    def _activity(
-        self, ctx: _Ctx, session_ids: Sequence[str]
-    ) -> tuple[list[FileTouched], list[CommandItem]]:
-        if not session_ids:
-            return [], []
-        marks = ", ".join("?" for _ in session_ids)
-        rows = self.db.query(
-            f"""SELECT message_id, session_id, ts, tool_calls_json, tool_result_for, kind
-                FROM messages
-                WHERE session_id IN ({marks}) AND is_active_branch = 1 AND is_sidechain = 0
-                AND tool_calls_json IS NOT NULL ORDER BY ts, message_id""",
-            list(session_ids),
-        )
-        exit_codes: dict[tuple[str, str], int | None] = {}
-        for r in rows:
-            if r["kind"] != "tool_result":
-                continue
-            for c in _calls(r["tool_calls_json"]):
-                key = c.get("call_id") or r["tool_result_for"]
-                if key and c.get("exit_code") is not None:
-                    exit_codes[(r["session_id"], key)] = c["exit_code"]
-        roots = self._roots(ctx, session_ids)
-        files: dict[str, dict[str, Any]] = {}
-        commands: list[tuple[str, int | None, str, int]] = []
-        for i, r in enumerate(rows):
-            if r["kind"] == "tool_result":
-                continue
-            for c in _calls(r["tool_calls_json"]):
-                kind = c.get("canonical_kind")
-                if kind in _FILE_OPS:
-                    for p in c.get("paths") or []:
-                        rel = _relative(p, roots)
-                        f = files.setdefault(rel, {"ops": [], "count": 0, "last": r["ts"]})
-                        op = _FILE_OPS[kind]
-                        if c.get("name") in ("Write", "write_file", "write_to_file"):
-                            op = "write"
-                        if op not in f["ops"]:
-                            f["ops"].append(op)
-                        f["count"] += 1
-                        f["last"] = max(f["last"], r["ts"])
-                elif kind == "shell" and c.get("command"):
-                    code = exit_codes.get((r["session_id"], c.get("call_id") or ""))
-                    if code is None:
-                        code = c.get("exit_code")
-                    commands.append((str(c["command"]), code, r["ts"], i))
-        files_out = [
-            FileTouched(path=path, ops=sorted(f["ops"]), last_ts=_dt(f["last"]), count=f["count"])
-            for path, f in sorted(
-                files.items(), key=lambda kv: (kv[1]["last"], kv[1]["count"], kv[0]), reverse=True
-            )
-        ][:MAX_FILES]
-        latest: dict[str, tuple[str, int | None, str, int]] = {}
-        for cmd in commands:
-            latest[cmd[0]] = cmd  # keep the most recent run of each command
-        ordered = sorted(latest.values(), key=lambda c: (c[2], c[3]), reverse=True)
-        failed = [c for c in ordered if c[1] not in (None, 0)]
-        rest = [c for c in ordered if c[1] in (None, 0)]
-        cmds_out = [
-            CommandItem(command=cmd, exit_code=code, ts=_dt(ts))
-            for cmd, code, ts, _ in (failed + rest)[:MAX_COMMANDS]
-        ]
-        return files_out, cmds_out
-
-    def _roots(self, ctx: _Ctx, session_ids: Sequence[str]) -> list[str]:
-        roots = {_norm(ctx.repo.root_path)} if ctx.repo.root_path else set()
-        roots |= {_norm(a) for a, _ in self.store.aliases(ctx.repo.repo_id)}
-        marks = ", ".join("?" for _ in session_ids)
-        for (cwd,) in self.db.query(
-            f"SELECT cwd FROM sessions WHERE session_id IN ({marks})", list(session_ids)
-        ):
-            if cwd:
-                roots.add(_norm(cwd))
-        return sorted((r for r in roots if r), key=len, reverse=True)
-
-    def _redactions(self, session_ids: Sequence[str]) -> int:
-        if not session_ids:
-            return 0
-        marks = ", ".join("?" for _ in session_ids)
-        return int(
-            self.db.scalar(
-                "SELECT COALESCE(SUM(redaction_count), 0) FROM messages "
-                f"WHERE session_id IN ({marks})",
-                list(session_ids),
-            )
-        )
-
-    # ------------------------------------------------------------------ budget
     def _finish(self, h: Handoff, req: HandoffInput) -> Handoff:
         lag = self._lag()
 
@@ -472,7 +326,7 @@ class HandoffBuilder:
                 h.truncated = True
                 md = render()
         if h.truncated:
-            md = render()  # adds the truncation note
+            md = render()
         h.token_estimate = estimate_tokens(md)
         if req.format != "json":
             h.markdown = md
@@ -484,59 +338,3 @@ class HandoffBuilder:
     def _lag(self) -> float | None:
         last = parse_ts(self.db.scalar("SELECT MAX(last_ingested_at) FROM ingest_files"))
         return round((utcnow() - last).total_seconds(), 1) if last else None
-
-
-# ---------------------------------------------------------------------------------- helpers
-def _new_handoff_id() -> str:
-    from memkeep.backend import new_id
-
-    return new_id("H")
-
-
-def _plan_entries(args: dict[str, Any]) -> list[tuple[str, str | None]]:
-    """TodoWrite ``todos[{content,status}]``, Gemini ``todos[{description,status}]``, Codex
-    ``plan[{step,status}]``, Antigravity ``steps[str]``."""
-    out: list[tuple[str, str | None]] = []
-    for key in ("todos", "plan", "steps"):
-        value = args.get(key)
-        if not isinstance(value, list):
-            continue
-        for item in value:
-            if isinstance(item, str) and item.strip():
-                out.append((item.strip(), None))
-            elif isinstance(item, dict):
-                text = (
-                    item.get("content")
-                    or item.get("description")
-                    or item.get("step")
-                    or item.get("title")
-                )
-                status = item.get("status")
-                if isinstance(text, str) and text.strip():
-                    out.append((text.strip(), status if isinstance(status, str) else None))
-    return out
-
-
-def _add_step(out: list[NextStep], seen: set[str], text: str, message_id: str) -> None:
-    text = text.strip().rstrip(":").strip()
-    key = text.casefold()
-    if len(text) < 4 or key in seen:
-        return
-    seen.add(key)
-    out.append(NextStep(text=_clip(text, 300), source_message_id=message_id))
-
-
-def _norm(path: str) -> str:
-    return path.replace("\\", "/").rstrip("/")
-
-
-def _relative(path: str, roots: Sequence[str]) -> str:
-    p = _norm(path)
-    low = p.casefold()
-    for root in roots:
-        r = root.casefold()
-        if low == r:
-            return "."
-        if low.startswith(r + "/"):
-            return p[len(root) + 1 :]
-    return p

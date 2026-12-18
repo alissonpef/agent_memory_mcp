@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import math
+import os
 import re
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
+from huggingface_hub import try_to_load_from_cache
+
 
 class Reranker(Protocol):
     name: str
 
-    def score(self, query: str, passages: Sequence[str]) -> list[float]:
+    def score(self, _query: str, passages: Sequence[str]) -> list[float]:
         """Relevance in [0, 1] per passage (sigmoid of the raw score)."""
         ...
 
@@ -21,13 +24,16 @@ class Reranker(Protocol):
 class NoopReranker:
     name = "noop"
 
-    def score(self, query: str, passages: Sequence[str]) -> list[float]:
+    def score(self, _query: str, passages: Sequence[str]) -> list[float]:
         return [0.0 for _ in passages]
+
+
+MIN_TERM_LEN = 3
 
 
 def overlap_score(query: str, passage: str) -> float:
     """Share of query terms present in the passage: a cheap deterministic relevance proxy."""
-    q = {t for t in re.findall(r"\w+", query.casefold()) if len(t) > 2}
+    q = {t for t in re.findall(r"\w+", query.casefold()) if len(t) >= MIN_TERM_LEN}
     if not q:
         return 0.0
     p = set(re.findall(r"\w+", passage.casefold()))
@@ -53,8 +59,10 @@ class CrossEncoderReranker:
     def __init__(
         self, model: str, device: str = "auto", *, max_length: int = 384, batch_size: int = 8
     ) -> None:
-        import torch
-        from sentence_transformers import CrossEncoder
+        import torch  # noqa: PLC0415  # optional [ml] extra loaded lazily
+        from sentence_transformers import (  # noqa: PLC0415  # optional [ml] extra loaded lazily
+            CrossEncoder,
+        )
 
         self.name = model
         self._batch = batch_size
@@ -106,11 +114,12 @@ class RerankerNotInstalledError(RuntimeError):
 def is_model_cached(model: str) -> bool:
     if Path(model).exists():
         return True
+    cache_dir = os.environ.get("HF_HUB_CACHE") or (
+        str(Path(os.environ["HF_HOME"]) / "hub") if os.environ.get("HF_HOME") else None
+    )
     try:
-        from huggingface_hub import try_to_load_from_cache
-
-        return isinstance(try_to_load_from_cache(model, "config.json"), str)
-    except Exception:
+        return isinstance(try_to_load_from_cache(model, "config.json", cache_dir=cache_dir), str)
+    except Exception:  # noqa: BLE001  # cache check failure falls back to not cached
         return False
 
 
