@@ -7,6 +7,7 @@ stored, and evidence quotes are the ones validated as substrings of stored messa
 from __future__ import annotations
 
 import hashlib
+from dataclasses import dataclass
 from typing import Any
 
 from memkeep.models.decisions import slugify_topic
@@ -51,15 +52,37 @@ def would_create_cycle(db: Database, src: str, dst: str) -> bool:
     return False
 
 
-def add_link(
-    db: Database, src: str, dst: str, relation: str, *, confidence: float, created_by: str
-) -> None:
-    if relation == "supersedes" and would_create_cycle(db, src, dst):
+@dataclass(frozen=True)
+class LinkSpec:
+    """Edge and provenance metadata written into ``decision_links``."""
+
+    src: str
+    dst: str
+    relation: str
+    confidence: float
+    created_by: str
+
+
+@dataclass(frozen=True)
+class CandidateWrite:
+    """Validated candidate payload plus judgement details for transactional persistence."""
+
+    decision_id: str
+    repo_id: str
+    cand: dict[str, Any]
+    relation: str
+    existing_id: str | None
+    confidence: float
+    created_by: str
+
+
+def add_link(db: Database, link: LinkSpec) -> None:
+    if link.relation == "supersedes" and would_create_cycle(db, link.src, link.dst):
         raise CycleError("supersede cycle")
     db.execute(
         "INSERT OR IGNORE INTO decision_links(src_decision_id, dst_decision_id, relation, "
         "confidence, created_by, created_at) VALUES (?,?,?,?,?,?)",
-        (src, dst, relation, confidence, created_by, to_iso(utcnow())),
+        (link.src, link.dst, link.relation, link.confidence, link.created_by, to_iso(utcnow())),
     )
 
 
@@ -67,32 +90,26 @@ def apply_candidate(
     db: Database,
     decisions: DecisionStore,
     redactor: Redactor,
-    *,
-    decision_id: str,
-    repo_id: str,
-    cand: dict[str, Any],
-    relation: str,
-    existing_id: str | None,
-    confidence: float,
-    created_by: str,
+    spec: CandidateWrite,
 ) -> str:
     """Apply one validated candidate. Returns the outcome:
     ``created`` | ``superseded`` | ``duplicate`` | ``exists``."""
-    evidence = [(m, q) for m, q in zip(cand["evidence_ids"], cand["evidence_quotes"], strict=False)]
-    if relation == "duplicates" and existing_id:
+    cand = spec.cand
+    evidence = list(zip(cand["evidence_ids"], cand["evidence_quotes"], strict=False))
+    if spec.relation == "duplicates" and spec.existing_id:
         db.executemany(
             "INSERT OR IGNORE INTO decision_evidence(decision_id, message_id, quote) "
             "VALUES (?,?,?)",
-            [(existing_id, m, q[:300]) for m, q in evidence],
+            [(spec.existing_id, m, q[:300]) for m, q in evidence],
         )
         return "duplicate"
-    if decisions.get(decision_id) is not None:
+    if decisions.get(spec.decision_id) is not None:
         return "exists"
     red = redactor.redact
     ts = cand["ts"]
     row = {
-        "decision_id": decision_id,
-        "repo_id": repo_id,
+        "decision_id": spec.decision_id,
+        "repo_id": spec.repo_id,
         "branch": cand.get("branch"),
         "topic": slugify_topic(cand["topic"]),
         "title": str(red(cand["title"]).text)[:120],
@@ -101,24 +118,35 @@ def apply_candidate(
         "alternatives": [str(red(a).text) for a in cand.get("alternatives_rejected") or []],
         "status": "active",
         "valid_from": ts,
-        "confidence": float(confidence),
-        "created_by": created_by,
+        "confidence": float(spec.confidence),
+        "created_by": spec.created_by,
     }
     # check before writing anything: a refused link must leave no new decision behind
     if (
-        relation == "supersedes"
-        and existing_id
-        and would_create_cycle(db, decision_id, existing_id)
+        spec.relation == "supersedes"
+        and spec.existing_id
+        and would_create_cycle(db, spec.decision_id, spec.existing_id)
     ):
         raise CycleError("supersede cycle")
     decisions.insert(row, [(m, q[:300]) for m, q in evidence])
-    if relation == "supersedes" and existing_id:
+    if spec.relation == "supersedes" and spec.existing_id:
         decisions.supersede(
-            existing_id, decision_id, ts, created_by=created_by, confidence=confidence
+            spec.existing_id,
+            spec.decision_id,
+            ts,
+            created_by=spec.created_by,
+            confidence=spec.confidence,
         )
         return "superseded"
-    if existing_id and relation in ("refines", "conflicts"):
+    if spec.existing_id and spec.relation in ("refines", "conflicts"):
         add_link(
-            db, decision_id, existing_id, relation, confidence=confidence, created_by=created_by
+            db,
+            LinkSpec(
+                src=spec.decision_id,
+                dst=spec.existing_id,
+                relation=spec.relation,
+                confidence=spec.confidence,
+                created_by=spec.created_by,
+            ),
         )
     return "created"

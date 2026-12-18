@@ -13,6 +13,7 @@ import logging
 import math
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from pydantic import BaseModel
@@ -44,6 +45,25 @@ Purpose = str  # 'extract' | 'judge' | 'handoff_summary' | 'eval_judge'
 
 class LlmCallError(RuntimeError):
     """The provider failed (not throttling, not policy). Carries only the exception type."""
+
+
+@dataclass(frozen=True)
+class CallTarget:
+    """Routing and audit target passed to ``LlmGateway.complete``."""
+
+    purpose: Purpose
+    repo_id: str | None = None
+    local_only: bool = False
+
+
+@dataclass(frozen=True)
+class _AuditRecord:
+    choice: ProviderChoice | None
+    target: CallTarget
+    status: str
+    sent: bool = False
+    usage: Usage | None = None
+    latency_ms: int | None = None
 
 
 def estimate_tokens(*texts: str) -> int:
@@ -97,20 +117,12 @@ class LlmGateway:
         return client
 
     # ------------------------------------------------------------------ audit
-    def _audit(
-        self,
-        choice: ProviderChoice | None,
-        purpose: Purpose,
-        repo_id: str | None,
-        status: str,
-        *,
-        sent: bool,
-        usage: Usage | None = None,
-        latency_ms: int | None = None,
-    ) -> None:
+    def _audit(self, entry: _AuditRecord) -> None:
+        choice, target = entry.choice, entry.target
         provider = choice.provider if choice else self.settings.llm.provider
         model = choice.model if choice else self._configured_model()
-        METRICS.inc(LLM_CALLS, provider=provider, purpose=purpose, status=status)
+        METRICS.inc(LLM_CALLS, provider=provider, purpose=target.purpose, status=entry.status)
+        usage = entry.usage
         self.db.execute(
             """INSERT INTO llm_calls(provider, model, purpose, is_cloud, repo_id, input_tokens,
                    output_tokens, latency_ms, status, created_at)
@@ -118,13 +130,13 @@ class LlmGateway:
             (
                 provider,
                 model,
-                purpose,
-                int(bool(choice and choice.is_cloud and sent)),
-                repo_id,
+                target.purpose,
+                int(bool(choice and choice.is_cloud and entry.sent)),
+                target.repo_id,
                 usage.input_tokens if usage else None,
                 usage.output_tokens if usage else None,
-                latency_ms,
-                status,
+                entry.latency_ms,
+                entry.status,
                 to_iso(self.clock()),
             ),
         )
@@ -142,41 +154,36 @@ class LlmGateway:
         *,
         system: str,
         user: RedactedText,
-        purpose: Purpose,
-        repo_id: str | None,
-        local_only: bool = False,
+        target: CallTarget,
     ) -> T:
-        """One structured call about ``repo_id``. Raises ``PolicyBlockedError``,
-        ``RateLimitedError`` or ``LlmCallError``; never returns unvalidated output.
-        ``local_only`` pins the call to the local model whatever the repo policy says."""
+        """One structured call for ``target``; never returns unvalidated output."""
         text = str(require_redacted(user))
-        policy = repo_policy(self.db, repo_id)
+        policy = repo_policy(self.db, target.repo_id)
         try:
             choice = (
                 local_choice(self.settings)
-                if local_only
+                if target.local_only
                 else choose_provider(self.settings, policy)
             )
         except PolicyBlockedError:
-            self._audit(None, purpose, repo_id, "blocked_policy", sent=False)
+            self._audit(_AuditRecord(None, target, "blocked_policy"))
             raise
         if choice.is_cloud:
-            # The type says "redacted", but a prompt builder may have wrapped text without a
-            # scan: nothing leaves the machine before one more look (RNF-11).
+            # Re-scan even RedactedText before any cloud call leaves the machine (RNF-11).
             residual = find_residual(text)
             if residual:
-                self._audit(None, purpose, repo_id, "blocked_policy", sent=False)
+                self._audit(_AuditRecord(None, target, "blocked_policy"))
                 raise ResidualSecretError(residual)
             try:
                 self.limiter.acquire(estimate_tokens(system, text))
             except RateLimitedError as exc:
-                self._audit(choice, purpose, repo_id, "rate_limited", sent=False)
-                return self._fallback_or_raise(exc, schema, system, text, purpose, repo_id)
+                self._audit(_AuditRecord(choice, target, "rate_limited"))
+                return self._fallback_or_raise(exc, schema, system, text, target)
         try:
-            return self._call(choice, schema, system, text, purpose, repo_id)
+            return self._call(choice, schema, system, text, target)
         except RateLimitedError as exc:
             if choice.is_cloud:
-                return self._fallback_or_raise(exc, schema, system, text, purpose, repo_id)
+                return self._fallback_or_raise(exc, schema, system, text, target)
             raise
 
     def _call[T: BaseModel](
@@ -185,8 +192,7 @@ class LlmGateway:
         schema: type[T],
         system: str,
         text: str,
-        purpose: Purpose,
-        repo_id: str | None,
+        target: CallTarget,
     ) -> T:
         client = self._client(choice)
         t0 = time.perf_counter()
@@ -194,15 +200,15 @@ class LlmGateway:
             parsed, usage = client.structured(schema, system, text)
         except RateLimitedError:
             ms = int((time.perf_counter() - t0) * 1000)
-            self._audit(choice, purpose, repo_id, "rate_limited", sent=True, latency_ms=ms)
+            self._audit(_AuditRecord(choice, target, "rate_limited", sent=True, latency_ms=ms))
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # convert provider failures to typed LlmCallError
             ms = int((time.perf_counter() - t0) * 1000)
-            self._audit(choice, purpose, repo_id, "error", sent=True, latency_ms=ms)
+            self._audit(_AuditRecord(choice, target, "error", sent=True, latency_ms=ms))
             log.warning("llm call failed: %s %s", choice.provider, type(exc).__name__)
             raise LlmCallError(type(exc).__name__) from None
         ms = int((time.perf_counter() - t0) * 1000)
-        self._audit(choice, purpose, repo_id, "ok", sent=True, usage=usage, latency_ms=ms)
+        self._audit(_AuditRecord(choice, target, "ok", sent=True, usage=usage, latency_ms=ms))
         return parsed
 
     def _fallback_or_raise[T: BaseModel](
@@ -211,10 +217,9 @@ class LlmGateway:
         schema: type[T],
         system: str,
         text: str,
-        purpose: Purpose,
-        repo_id: str | None,
+        target: CallTarget,
     ) -> T:
         if not self.settings.llm.ollama_model:
             raise exc
         local = ProviderChoice("ollama", self.settings.llm.ollama_model, is_cloud=False)
-        return self._call(local, schema, system, text, purpose, repo_id)
+        return self._call(local, schema, system, text, target)

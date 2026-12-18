@@ -56,12 +56,18 @@ def _parsed[T: BaseModel](schema: type[T], out: Any) -> T:
     return parsed
 
 
+HTTP_TOO_MANY_REQUESTS = 429
+
+
 def is_rate_limit(exc: BaseException) -> bool:
     """HTTP 429 / RESOURCE_EXHAUSTED from any client layer (classification only, never logged)."""
     for e in (exc, exc.__cause__, exc.__context__):
         if e is None:
             continue
-        if getattr(e, "code", None) == 429 or getattr(e, "status_code", None) == 429:
+        if (
+            getattr(e, "code", None) == HTTP_TOO_MANY_REQUESTS
+            or getattr(e, "status_code", None) == HTTP_TOO_MANY_REQUESTS
+        ):
             return True
         if "RESOURCE_EXHAUSTED" in str(getattr(e, "status", "")) or "429" in type(e).__name__:
             return True
@@ -92,7 +98,9 @@ class OllamaChat:
         timeout_s: float = 180,
         max_tokens: int = MAX_OUTPUT_TOKENS,
     ) -> None:
-        from langchain_ollama import ChatOllama  # extra "llm"
+        from langchain_ollama import (  # noqa: PLC0415  # optional [llm] extra loaded lazily
+            ChatOllama,
+        )
 
         self.model = model
         self._llm = ChatOllama(
@@ -119,7 +127,9 @@ class GeminiChat:
     provider = "gemini"
 
     def __init__(self, model: str, *, api_key: str | None = None, timeout_s: float = 120) -> None:
-        from langchain_google_genai import ChatGoogleGenerativeAI  # extra "llm"
+        from langchain_google_genai import (  # noqa: PLC0415  # optional [llm] extra loaded lazily
+            ChatGoogleGenerativeAI,
+        )
 
         key = api_key or next((os.environ[k] for k in GEMINI_KEY_ENV if os.environ.get(k)), None)
         if not key:
@@ -184,8 +194,12 @@ def make_fake_chat_model(responses: Iterable[str | dict[str, Any]]) -> Any:
 
     Dict responses are serialized to JSON, mimicking a model asked for structured output.
     """
-    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-    from langchain_core.messages import AIMessage
+    from langchain_core.language_models.fake_chat_models import (  # noqa: PLC0415  # optional [llm] extra
+        GenericFakeChatModel,
+    )
+    from langchain_core.messages import (  # noqa: PLC0415  # optional [llm] extra
+        AIMessage,
+    )
 
     msgs = [
         AIMessage(content=r if isinstance(r, str) else json.dumps(r, ensure_ascii=False))

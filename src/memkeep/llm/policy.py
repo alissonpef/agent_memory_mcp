@@ -1,4 +1,4 @@
-"""Which LLM may see a repository's (redacted) text (PRD 5.12 "Política de provedor", RNF-11).
+"""Which LLM may see a repository's (redacted) text (provider policy, RNF-11).
 
 - Offline ⇒ only Ollama on a loopback address.
 - Confidential repo (``is_confidential=1``, the default) ⇒ local only; asking for Gemini is an

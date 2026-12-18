@@ -15,19 +15,23 @@ from __future__ import annotations
 
 import hashlib
 import json
-import operator
 import re
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Hashable, Sequence
 from pathlib import Path
-from typing import Annotated, Any, TypedDict
+from typing import Any
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import interrupt
 
-from memkeep.consolidate.apply import CycleError, apply_candidate, deterministic_decision_id
+from memkeep.consolidate.apply import (
+    CandidateWrite,
+    CycleError,
+    apply_candidate,
+    deterministic_decision_id,
+)
 from memkeep.consolidate.heuristics import select_segments
 from memkeep.consolidate.prompts import (
     CHECK_SYSTEM,
@@ -41,8 +45,16 @@ from memkeep.consolidate.prompts import (
     render_window,
     resolve_alias,
 )
+from memkeep.consolidate.state import (
+    AUTO_MIN,
+    AUTO_RELATIONS,
+    REVIEW_MIN,
+    State,
+)
+from memkeep.consolidate.state import bump_stat as _bump
+from memkeep.consolidate.state import with_stat as _with
 from memkeep.daemon import Services
-from memkeep.llm.gateway import LlmGateway
+from memkeep.llm.gateway import CallTarget, LlmGateway
 from memkeep.models.decisions import (
     TOPIC_PATTERN,
     RelationJudgement,
@@ -50,38 +62,9 @@ from memkeep.models.decisions import (
     quote_in_text,
     slugify_topic,
 )
-from memkeep.search.lexical import search_decisions
+from memkeep.search.lexical import DecisionFilter, search_decisions
 from memkeep.store.db import RowLike
 from memkeep.timeutil import to_iso, utcnow
-
-AUTO_MIN = 0.8
-REVIEW_MIN = 0.5
-AUTO_RELATIONS = {"new", "duplicates", "supersedes", "refines"}
-MESSAGE_COLUMNS = "message_id, role, kind, text, tool_calls_json, ts"
-
-
-class State(TypedDict, total=False):
-    session_id: str
-    repo_id: str
-    branch: str | None
-    thread: str
-    since: str | None
-    segments: list[list[str]]
-    seg_idx: int
-    raw: list[dict[str, Any]]
-    candidates: list[dict[str, Any]]
-    cand_idx: int
-    similar: list[str]
-    judgement: dict[str, Any] | None
-    route: str
-    discards: Annotated[list[str], operator.add]
-    stats: dict[str, int]
-
-
-def _bump(state: State, key: str, n: int = 1) -> dict[str, int]:
-    stats = dict(state.get("stats") or {})
-    stats[key] = stats.get(key, 0) + n
-    return stats
 
 
 class ConsolidationGraph:
@@ -103,9 +86,10 @@ class ConsolidationGraph:
     def _rows(self, ids: Sequence[str]) -> list[RowLike]:
         if not ids:
             return []
-        marks = ", ".join("?" for _ in ids)
         rows = self.db.query(
-            f"SELECT {MESSAGE_COLUMNS} FROM messages WHERE message_id IN ({marks})", list(ids)
+            "SELECT message_id, role, kind, text, tool_calls_json, ts FROM messages "
+            "WHERE message_id IN (SELECT value FROM json_each(?))",
+            (json.dumps(list(ids)),),
         )
         by_id = {r["message_id"]: r for r in rows}
         return [by_id[i] for i in ids if i in by_id]
@@ -117,15 +101,13 @@ class ConsolidationGraph:
 
     # ------------------------------------------------------------------ nodes
     def select_segments(self, state: State) -> dict[str, Any]:
-        sql = (
-            f"SELECT {MESSAGE_COLUMNS} FROM messages WHERE session_id = ? "
-            "AND is_active_branch = 1 AND inherited = 0 AND is_sidechain = 0"
+        since = state.get("since")
+        rows = self.db.query(
+            "SELECT message_id, role, kind, text, tool_calls_json, ts FROM messages "
+            "WHERE session_id = ? AND is_active_branch = 1 AND inherited = 0 AND is_sidechain = 0 "
+            "AND (? IS NULL OR ts > ?) ORDER BY ts, source_line, message_id",
+            (state["session_id"], since, since),
         )
-        params: list[Any] = [state["session_id"]]
-        if state.get("since"):
-            sql += " AND ts > ?"
-            params.append(state["since"])
-        rows = self.db.query(sql + " ORDER BY ts, source_line, message_id", params)
         segments = [s.message_ids for s in select_segments(rows)]
         return {
             "segments": segments,
@@ -142,8 +124,7 @@ class ConsolidationGraph:
             ExtractionResult,
             system=EXTRACT_SYSTEM,
             user=render_window(rows),
-            purpose="extract",
-            repo_id=state["repo_id"],
+            target=CallTarget("extract", state["repo_id"]),
         )
         aliases = message_aliases(rows)
         raw = list(state.get("raw") or [])
@@ -153,56 +134,62 @@ class ConsolidationGraph:
             raw.append({**d, "segment": idx})
         return {"raw": raw, "seg_idx": idx + 1}
 
+    def _validate_one(
+        self, state: State, c: dict[str, Any]
+    ) -> tuple[dict[str, Any] | None, str | None]:
+        window = set(state["segments"][c["segment"]])
+        ids = list(dict.fromkeys(c["evidence_message_ids"]))
+        if not ids or any(i not in window for i in ids):
+            return None, "evidence_outside_window"
+        rows = self._rows(ids)
+        texts = [r["text"] or "" for r in rows]
+        quotes = [q for q in c["evidence_quotes"] if q.strip()]
+        if not quotes or not all(any(quote_in_text(q, t) for t in texts) for q in quotes):
+            return None, "evidence_not_substring"
+        topic = slugify_topic(c["topic"])
+        if not re.match(TOPIC_PATTERN, topic):
+            return None, "topic_invalid"
+        if not c["statement"].strip() or not c["title"].strip():
+            return None, "empty_text"
+        if float(c["confidence"]) < REVIEW_MIN:
+            return None, "low_confidence"
+        pairs = [
+            (
+                next((r["message_id"] for r in rows if quote_in_text(q, r["text"] or "")), ids[0]),
+                q[:300],
+            )
+            for q in quotes
+        ]
+        branch = (
+            self.db.scalar(
+                "SELECT git_branch FROM sessions WHERE session_id = ?", (state["session_id"],)
+            )
+            if c.get("branch_scoped")
+            else None
+        )
+        return (
+            {
+                **c,
+                "topic": topic,
+                "evidence_ids": [m for m, _ in pairs],
+                "evidence_quotes": [q for _, q in pairs],
+                "evidence_texts_from": ids,
+                "ts": max(r["ts"] for r in rows),
+                "branch": branch,
+            },
+            None,
+        )
+
     def validate_candidates(self, state: State) -> dict[str, Any]:
-        """Anti-hallucination guardrail (no LLM): quotes must be substrings of cited messages,
-        cited ids must belong to the window (hence to the active branch)."""
+        """Anti-hallucination guardrail: quotes must be substrings of window messages."""
         valid: list[dict[str, Any]] = []
         discards: list[str] = []
         for c in state.get("raw") or []:
-            window = set(state["segments"][c["segment"]])
-            ids = list(dict.fromkeys(c["evidence_message_ids"]))
-            if not ids or any(i not in window for i in ids):
-                discards.append("evidence_outside_window")
-                continue
-            rows = self._rows(ids)
-            texts = [r["text"] or "" for r in rows]
-            quotes = [q for q in c["evidence_quotes"] if q.strip()]
-            if not quotes or not all(any(quote_in_text(q, t) for t in texts) for q in quotes):
-                discards.append("evidence_not_substring")
-                continue
-            topic = slugify_topic(c["topic"])
-            if not re.match(TOPIC_PATTERN, topic):
-                discards.append("topic_invalid")
-                continue
-            if not c["statement"].strip() or not c["title"].strip():
-                discards.append("empty_text")
-                continue
-            if float(c["confidence"]) < REVIEW_MIN:
-                discards.append("low_confidence")  # not worth a judgement call
-                continue
-            # one quote per message id for storage; keep each quote with the message that has it
-            pairs: list[tuple[str, str]] = []
-            for q in quotes:
-                owner = next(
-                    (r["message_id"] for r in rows if quote_in_text(q, r["text"] or "")), ids[0]
-                )
-                pairs.append((owner, q[:300]))
-            branch = None
-            if c.get("branch_scoped"):
-                branch = self.db.scalar(
-                    "SELECT git_branch FROM sessions WHERE session_id = ?", (state["session_id"],)
-                )
-            valid.append(
-                {
-                    **c,
-                    "topic": topic,
-                    "evidence_ids": [m for m, _ in pairs],
-                    "evidence_quotes": [q for _, q in pairs],
-                    "evidence_texts_from": ids,
-                    "ts": max(r["ts"] for r in rows),
-                    "branch": branch,
-                }
-            )
+            item, reason = self._validate_one(state, c)
+            if item is not None:
+                valid.append(item)
+            elif reason is not None:
+                discards.append(reason)
         valid.sort(key=lambda c: (c["ts"], c["segment"]))
         stats = dict(state.get("stats") or {})
         stats.update(extracted=len(state.get("raw") or []), valid=len(valid))
@@ -216,17 +203,10 @@ class ConsolidationGraph:
     def retrieve_similar(self, state: State) -> dict[str, Any]:
         cand = state["candidates"][state["cand_idx"]]
         query = f"{cand['title']} {cand['statement']}"[:300]
-        ids = [
-            d
-            for d, _ in search_decisions(
-                self.db,
-                query,
-                repo_id=state["repo_id"],
-                statuses=("active",),
-                branch=cand.get("branch"),
-                limit=5,
-            )
-        ]
+        dflt = DecisionFilter(
+            repo_id=state["repo_id"], statuses=("active",), branch=cand.get("branch"), limit=5
+        )
+        ids = [d for d, _ in search_decisions(self.db, query, dflt)]
         for r in self.svc.decisions.list_for_repo(
             state["repo_id"], topic=cand["topic"], branch=cand.get("branch"), limit=5
         ):
@@ -249,8 +229,7 @@ class ConsolidationGraph:
             RelationJudgement,
             system=JUDGE_SYSTEM,
             user=render_judgement_input(cand, rows),
-            purpose="judge",
-            repo_id=state["repo_id"],
+            target=CallTarget("judge", state["repo_id"]),
         )
         out = judgement.model_dump()
         if out["existing_decision_id"]:
@@ -271,8 +250,7 @@ class ConsolidationGraph:
             SupersedeCheck,
             system=CHECK_SYSTEM,
             user=render_check_input(cand, old),
-            purpose="judge",
-            repo_id=state["repo_id"],
+            target=CallTarget("judge", state["repo_id"]),
         )
         if not check.same_subject:
             out["relation"], out["existing_decision_id"] = "unrelated", None
@@ -341,13 +319,15 @@ class ConsolidationGraph:
                 self.db,
                 self.svc.decisions,
                 self.svc.redactor,
-                decision_id=did,
-                repo_id=state["repo_id"],
-                cand=cand,
-                relation=j["relation"],
-                existing_id=j["existing_id"],
-                confidence=float(j["confidence"]),
-                created_by=self._created_by(self.gateway),
+                CandidateWrite(
+                    decision_id=did,
+                    repo_id=state["repo_id"],
+                    cand=cand,
+                    relation=j["relation"],
+                    existing_id=j["existing_id"],
+                    confidence=float(j["confidence"]),
+                    created_by=self._created_by(self.gateway),
+                ),
             )
 
     def apply(self, state: State) -> dict[str, Any]:
@@ -447,7 +427,7 @@ class ConsolidationGraph:
 
     def _build(self) -> CompiledStateGraph[State, Any, State, State]:
         g = StateGraph(State)
-        for name in (
+        nodes = (
             "select_segments",
             "extract_candidates",
             "validate_candidates",
@@ -458,52 +438,57 @@ class ConsolidationGraph:
             "apply",
             "human_review",
             "next_candidate",
-        ):
+        )
+        for name in nodes:
             g.add_node(name, getattr(self, name))
         g.add_edge(START, "select_segments")
-        g.add_conditional_edges(
-            "select_segments",
-            self._after_select,
-            {"extract_candidates": "extract_candidates", END: END},
-        )
-        g.add_conditional_edges(
-            "extract_candidates",
-            self._after_extract,
-            {
-                "extract_candidates": "extract_candidates",
-                "validate_candidates": "validate_candidates",
-            },
-        )
-        g.add_conditional_edges(
-            "validate_candidates",
-            self._after_validate,
-            {"retrieve_similar": "retrieve_similar", END: END},
-        )
-        g.add_conditional_edges(
-            "retrieve_similar",
-            self._after_retrieve,
-            {"judge_relation": "judge_relation", "validate_judgement": "validate_judgement"},
-        )
-        g.add_conditional_edges(
-            "judge_relation",
-            self._after_judge,
-            {"check_supersede": "check_supersede", "validate_judgement": "validate_judgement"},
-        )
         g.add_edge("check_supersede", "validate_judgement")
-        g.add_conditional_edges(
-            "validate_judgement",
-            self._after_validate_judgement,
-            {"apply": "apply", "human_review": "human_review", "next_candidate": "next_candidate"},
-        )
         g.add_edge("apply", "next_candidate")
         g.add_edge("human_review", "next_candidate")
-        g.add_conditional_edges(
-            "next_candidate",
-            self._after_next,
-            {"retrieve_similar": "retrieve_similar", END: END},
-        )
+        edges: list[tuple[str, Any, dict[Hashable, str]]] = [
+            (
+                "select_segments",
+                self._after_select,
+                {"extract_candidates": "extract_candidates", END: END},
+            ),
+            (
+                "extract_candidates",
+                self._after_extract,
+                {
+                    "extract_candidates": "extract_candidates",
+                    "validate_candidates": "validate_candidates",
+                },
+            ),
+            (
+                "validate_candidates",
+                self._after_validate,
+                {"retrieve_similar": "retrieve_similar", END: END},
+            ),
+            (
+                "retrieve_similar",
+                self._after_retrieve,
+                {"judge_relation": "judge_relation", "validate_judgement": "validate_judgement"},
+            ),
+            (
+                "judge_relation",
+                self._after_judge,
+                {"check_supersede": "check_supersede", "validate_judgement": "validate_judgement"},
+            ),
+            (
+                "validate_judgement",
+                self._after_validate_judgement,
+                {
+                    "apply": "apply",
+                    "human_review": "human_review",
+                    "next_candidate": "next_candidate",
+                },
+            ),
+            (
+                "next_candidate",
+                self._after_next,
+                {"retrieve_similar": "retrieve_similar", END: END},
+            ),
+        ]
+        for src, router, mapping in edges:
+            g.add_conditional_edges(src, router, mapping)
         return g.compile(checkpointer=self.saver)
-
-
-def _with(state: State, key: str) -> State:
-    return {**state, "stats": _bump(state, key)}
