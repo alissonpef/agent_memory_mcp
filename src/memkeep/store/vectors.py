@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import math
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Protocol
+
+import chromadb
+from chromadb.config import Settings as ChromaSettings
 
 Metadata = Mapping[str, str | int | float | bool]
 Where = dict[str, Any]
@@ -59,47 +62,47 @@ class VectorStore(Protocol):
 
 
 # ---------------------------------------------------------------------------------- in memory
+_OPS: dict[str, Callable[[Any, Any], bool]] = {
+    "$eq": lambda v, ref: bool(v == ref),
+    "$ne": lambda v, ref: bool(v != ref),
+    "$in": lambda v, ref: v in ref,
+    "$nin": lambda v, ref: v not in ref,
+}
+
+_CMP_OPS: dict[str, Callable[[Any, Any], bool]] = {
+    "$gt": lambda v, ref: bool(v > ref),
+    "$gte": lambda v, ref: bool(v >= ref),
+    "$lt": lambda v, ref: bool(v < ref),
+    "$lte": lambda v, ref: bool(v <= ref),
+}
+
+
+def _match_condition(value: Any, cond: Any) -> bool:
+    if isinstance(cond, dict):
+        return all(_op(op, value, ref) for op, ref in cond.items())
+    return bool(value == cond)
+
+
 def _match(meta: Metadata, where: Where | None) -> bool:
     if not where:
         return True
     for key, cond in where.items():
-        if key == "$and":
-            if not all(_match(meta, c) for c in cond):
-                return False
-            continue
-        if key == "$or":
-            if not any(_match(meta, c) for c in cond):
-                return False
-            continue
-        value = meta.get(key)
-        if isinstance(cond, dict):
-            for op, ref in cond.items():
-                if not _op(op, value, ref):
-                    return False
-        elif value != cond:
+        if key == "$and" and not all(_match(meta, c) for c in cond):
+            return False
+        if key == "$or" and not any(_match(meta, c) for c in cond):
+            return False
+        if key not in ("$and", "$or") and not _match_condition(meta.get(key), cond):
             return False
     return True
 
 
 def _op(op: str, value: Any, ref: Any) -> bool:
-    if op == "$eq":
-        return bool(value == ref)
-    if op == "$ne":
-        return bool(value != ref)
-    if op == "$in":
-        return value in ref
-    if op == "$nin":
-        return value not in ref
-    if value is None:
-        return False
-    if op == "$gt":
-        return bool(value > ref)
-    if op == "$gte":
-        return bool(value >= ref)
-    if op == "$lt":
-        return bool(value < ref)
-    if op == "$lte":
-        return bool(value <= ref)
+    fn = _OPS.get(op)
+    if fn is not None:
+        return fn(value, ref)
+    cmp_fn = _CMP_OPS.get(op)
+    if cmp_fn is not None:
+        return False if value is None else cmp_fn(value, ref)
     raise ValueError(f"unsupported where operator: {op}")
 
 
@@ -171,12 +174,9 @@ def _normalize(v: Sequence[float]) -> list[float]:
 # ---------------------------------------------------------------------------------- chroma
 class ChromaStore:
     def __init__(self, path: Path) -> None:
-        import chromadb
-        from chromadb.config import Settings
-
         path.mkdir(parents=True, exist_ok=True)
         self._client = chromadb.PersistentClient(
-            path=str(path), settings=Settings(anonymized_telemetry=False, allow_reset=False)
+            path=str(path), settings=ChromaSettings(anonymized_telemetry=False, allow_reset=False)
         )
         self._cols: dict[str, Any] = {}
         self._lock = threading.Lock()
@@ -233,5 +233,5 @@ class ChromaStore:
             self._cols.pop(collection, None)
             try:
                 self._client.delete_collection(collection)
-            except Exception:  # missing collection: nothing to drop
+            except Exception:  # noqa: BLE001  # missing collection: nothing to drop
                 return

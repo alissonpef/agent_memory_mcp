@@ -34,7 +34,7 @@ CREATE TABLE ingest_files (
   committed_lines   INTEGER NOT NULL DEFAULT 0,
   head_sha256       TEXT,
   tail_sha256       TEXT,
-  content_sha256    TEXT,                         -- só para formato 'json' (arquivo inteiro)
+  content_sha256    TEXT,                         -- only for 'json' format (whole file)
   status            TEXT NOT NULL CHECK (status IN ('ok','partial','error','ignored','quarantined','tombstoned')),
   error_count       INTEGER NOT NULL DEFAULT 0,
   bad_lines         INTEGER NOT NULL DEFAULT 0,
@@ -87,7 +87,7 @@ CREATE TABLE messages (
   text              TEXT NOT NULL,               -- SEMPRE redigido
   tool_calls_json   TEXT,                        -- SEMPRE redigido
   tool_result_for   TEXT,
-  api_message_id    TEXT,                        -- Claude message.id (fecho de irmãos)
+  api_message_id    TEXT,                        -- Claude message.id (sibling closure)
   is_active_branch  INTEGER NOT NULL DEFAULT 1,
   is_sidechain      INTEGER NOT NULL DEFAULT 0,
   inherited         INTEGER NOT NULL DEFAULT 0,
