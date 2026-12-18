@@ -10,9 +10,9 @@ from pathlib import Path
 
 import anyio
 import pytest
-from conftest import clone_services, start_pending_review
 from mcp.client import Client
 
+from conftest import clone_services, start_pending_review
 from memkeep.backend import LocalBackend
 from memkeep.daemon import Services
 from memkeep.mcp_server.tools import (

@@ -11,8 +11,8 @@ from typing import Any
 import anyio
 import pytest
 from fastapi.testclient import TestClient
-from mcp import Client
 
+from mcp import Client
 from memkeep.config import load_settings
 from memkeep.daemon import build_services
 from memkeep.embed.fake import HashEmbedder
@@ -69,7 +69,7 @@ def test_lazy_services_are_built_once_across_threads(tmp_path: Path) -> None:
         try:
             barrier.wait()
             seen.append((id(svc.vectors), id(svc.pipeline)))
-        except BaseException as exc:
+        except BaseException as exc:  # noqa: BLE001  # collects worker thread failure for assertion
             errors.append(exc)
 
     threads = [threading.Thread(target=grab) for _ in range(8)]

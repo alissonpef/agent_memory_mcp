@@ -1,16 +1,26 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
 from memkeep.parsers.base import SourceFile
-from memkeep.parsers.branching import Node, claude_active, make_node, nodes_from_raw
+from memkeep.parsers.branching import Node, NodeSpec, claude_active, make_node, nodes_from_raw
 from memkeep.parsers.claude_code import ClaudeCodeParser
 from memkeep.parsers.discovery import discover_claude
 
 CONTRACT = Path(__file__).resolve().parents[1] / "contract" / "claude_code" / "2.1.x"
+
+
+@dataclass(frozen=True)
+class _Meta:
+    kind: str = "text"
+    api: str | None = None
+    tools: tuple[str, ...] = ()
+    result_for: str | None = None
+    sidechain: bool = False
 
 
 def _n(
@@ -18,27 +28,26 @@ def _n(
     parent: str | None,
     order: int,
     raw_type: str = "user",
-    *,
-    kind: str = "text",
-    api: str | None = None,
-    tools: tuple[str, ...] = (),
-    result_for: str | None = None,
-    sidechain: bool = False,
+    meta: _Meta | None = None,
 ) -> Node:
+    m = meta or _Meta()
     role = {"user": "user", "assistant": "assistant"}.get(raw_type, "system")
-    if result_for:
+    kind = m.kind
+    if m.result_for:
         role, kind = "tool", "tool_result"
     return make_node(
-        id=id,
-        parent=parent,
-        order=order,
-        raw_type=raw_type,
-        role=role,
-        kind=kind,
-        api_message_id=api,
-        tool_call_ids=tools,
-        tool_result_for=result_for,
-        is_sidechain=sidechain,
+        NodeSpec(
+            id=id,
+            parent=parent,
+            order=order,
+            raw_type=raw_type,
+            role=role,
+            kind=kind,
+            api_message_id=m.api,
+            tool_call_ids=m.tools,
+            tool_result_for=m.result_for,
+            is_sidechain=m.sidechain,
+        )
     )
 
 
@@ -48,12 +57,12 @@ def test_parallel_tool_calls_are_not_forks() -> None:
     nodes = [
         _n("u1", None, 0),
         # a thinking line of the same API message, sibling of a1 under u1
-        _n("a1b", "u1", 1, "assistant", kind="thinking", api="msg_1"),
-        _n("a1", "u1", 2, "assistant", kind="tool_call", api="msg_1", tools=("t1",)),
-        _n("a2", "a1", 3, "assistant", kind="tool_call", api="msg_1", tools=("t2",)),
-        _n("r1", "a1", 4, result_for="t1"),
-        _n("r2", "a2", 5, result_for="t2"),
-        _n("a3", "r2", 6, "assistant", api="msg_2"),
+        _n("a1b", "u1", 1, "assistant", _Meta(kind="thinking", api="msg_1")),
+        _n("a1", "u1", 2, "assistant", _Meta(kind="tool_call", api="msg_1", tools=("t1",))),
+        _n("a2", "a1", 3, "assistant", _Meta(kind="tool_call", api="msg_1", tools=("t2",))),
+        _n("r1", "a1", 4, meta=_Meta(result_for="t1")),
+        _n("r2", "a2", 5, meta=_Meta(result_for="t2")),
+        _n("a3", "r2", 6, "assistant", _Meta(api="msg_2")),
     ]
     res = claude_active(nodes, None)
     assert res.active_ids == {"u1", "a1", "a2", "r1", "r2", "a3", "a1b"}
@@ -100,11 +109,11 @@ def test_rewind_simple_tree() -> None:
     # u1 → a1 → u2(abandoned) → a2 ; rewind: u1 → a1 → u3 → a3 (last prompt leaf a3)
     nodes = [
         _n("u1", None, 0),
-        _n("a1", "u1", 1, "assistant", api="m1"),
+        _n("a1", "u1", 1, "assistant", _Meta(api="m1")),
         _n("u2", "a1", 2),
-        _n("a2", "u2", 3, "assistant", api="m2"),
+        _n("a2", "u2", 3, "assistant", _Meta(api="m2")),
         _n("u3", "a1", 4),
-        _n("a3", "u3", 5, "assistant", api="m3"),
+        _n("a3", "u3", 5, "assistant", _Meta(api="m3")),
     ]
     res = claude_active(nodes, "a3")
     assert res.discarded_ids == {"u2", "a2"}
@@ -131,8 +140,8 @@ def test_compaction_bridge_when_logical_parent_missing() -> None:  # D-002
     nodes = [
         _n("u1", None, 0),
         _n("a1", "u1", 1, "assistant"),
-        _n("cb", "gone-uuid", 2, "system/compact_boundary", kind="meta"),
-        _n("s1", "cb", 3, kind="summary"),
+        _n("cb", "gone-uuid", 2, "system/compact_boundary", _Meta(kind="meta")),
+        _n("s1", "cb", 3, meta=_Meta(kind="summary")),
         _n("a2", "s1", 4, "assistant"),
     ]
     res = claude_active(nodes, None)
@@ -143,9 +152,9 @@ def test_compaction_bridge_when_logical_parent_missing() -> None:  # D-002
 def test_attachment_kept_in_chain_and_meta_not_leaf() -> None:  # D-001, D-004
     nodes = [
         _n("u1", None, 0),
-        _n("att", "u1", 1, "attachment", kind="meta"),
+        _n("att", "u1", 1, "attachment", _Meta(kind="meta")),
         _n("a1", "att", 2, "assistant"),
-        _n("m1", "a1", 3, kind="meta"),  # isMeta user line after the last answer
+        _n("m1", "a1", 3, meta=_Meta(kind="meta")),  # isMeta user line after the last answer
     ]
     res = claude_active(nodes, None)
     assert res.leaf_id == "a1"
@@ -157,7 +166,7 @@ def test_sidechain_nodes_ignored_in_main_session() -> None:
     nodes = [
         _n("u1", None, 0),
         _n("a1", "u1", 1, "assistant"),
-        _n("s1", "a1", 2, sidechain=True),
+        _n("s1", "a1", 2, meta=_Meta(sidechain=True)),
     ]
     assert claude_active(nodes, None).leaf_id == "a1"
     assert claude_active(nodes, None, sidechain_session=True).leaf_id == "s1"

@@ -5,7 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import anyio
+import chromadb
+from chromadb.config import Settings
+from detect_secrets.plugins.high_entropy_strings import Base64HighEntropyString
+from mcp.server import MCPServer
 from pydantic import BaseModel
+
+from mcp import Client
 
 
 class _Out(BaseModel):
@@ -14,9 +20,6 @@ class _Out(BaseModel):
 
 
 def test_mcp_pydantic_return_becomes_output_schema() -> None:
-    from mcp import Client
-    from mcp.server import MCPServer
-
     srv = MCPServer("memkeep-contract")
 
     @srv.tool()
@@ -39,9 +42,6 @@ def test_mcp_pydantic_return_becomes_output_schema() -> None:
 
 
 def test_chroma_cosine_configuration(tmp_path: Path) -> None:
-    import chromadb
-    from chromadb.config import Settings
-
     client = chromadb.PersistentClient(
         path=str(tmp_path / "chroma"), settings=Settings(anonymized_telemetry=False)
     )
@@ -64,8 +64,6 @@ def test_chroma_cosine_configuration(tmp_path: Path) -> None:
 
 
 def test_detect_secrets_line_api() -> None:
-    from detect_secrets.plugins.high_entropy_strings import Base64HighEntropyString
-
     line = 'token = "' + "".join(chr(65 + (i * 7) % 26) + str(i % 10) for i in range(20)) + '"'
     found = Base64HighEntropyString(limit=4.5).analyze_line(
         filename="x.txt", line=line, line_number=1

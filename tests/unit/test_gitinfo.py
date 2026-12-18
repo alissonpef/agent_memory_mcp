@@ -7,6 +7,7 @@ import pytest
 from memkeep.ingest.gitinfo import (
     GitFacts,
     RepoResolver,
+    SessionHints,
     gemini_project_hash,
     git_facts,
     repo_id_for_path,
@@ -200,6 +201,8 @@ def test_gemini_project_hash_maps_to_known_path(store: Store) -> None:
     git_id = resolver.resolve(
         cwd="/home/dev/work/pixel-web", remote="https://github.com/acme-org/pixel-web"
     ).repo_id
-    res = resolver.resolve(cwd=None, project_hash=gemini_project_hash("/home/dev/work/pixel-web"))
+    res = resolver.resolve(
+        cwd=None, hints=SessionHints(project_hash=gemini_project_hash("/home/dev/work/pixel-web"))
+    )
     assert res.repo_id == git_id
-    assert resolver.resolve(cwd=None, project_hash="0" * 64).repo_id is None
+    assert resolver.resolve(cwd=None, hints=SessionHints(project_hash="0" * 64)).repo_id is None

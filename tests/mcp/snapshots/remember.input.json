@@ -89,7 +89,7 @@
         }
       ],
       "default": null,
-      "description": "obrigatório quando kind = decision",
+      "description": "required when kind = decision",
       "title": "Topic"
     }
   },

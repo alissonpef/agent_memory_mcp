@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
 from memkeep.cli import app
+from memkeep.daemon import STATE_FILE, bind_address
 
 
 def test_doctor_text_and_json(synthetic_dataset_homes: Path, tmp_data_dir: Path) -> None:
@@ -62,21 +64,15 @@ def test_status_watch_refreshes_until_interrupted(
 
 
 def test_bind_address_is_loopback_unless_in_container() -> None:
-    from memkeep.daemon import bind_address
-
     assert bind_address("127.0.0.1", {}) == "127.0.0.1"
-    assert bind_address("127.0.0.1", {"MEMKEEP_IN_CONTAINER": "1"}) == "0.0.0.0"
+    assert bind_address("127.0.0.1", {"MEMKEEP_IN_CONTAINER": "1"}) == "0.0.0.0"  # noqa: S104  # expected container bind
     with pytest.raises(ValueError, match="loopback"):
-        bind_address("0.0.0.0", {"MEMKEEP_IN_CONTAINER": "1"})
+        bind_address("0.0.0.0", {"MEMKEEP_IN_CONTAINER": "1"})  # noqa: S104  # rejected explicit wildcard
     with pytest.raises(ValueError, match="loopback"):
         bind_address("192.168.0.4", {})
 
 
 def test_stop_without_daemon_and_refuses_foreign_pid(tmp_path: Path) -> None:
-    import os
-
-    from memkeep.daemon import STATE_FILE
-
     runner = CliRunner()
     res = runner.invoke(app, ["stop", "--data-dir", str(tmp_path)])
     assert res.exit_code == 1

@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-REPORT = Path(__file__).resolve().parents[2] / "docs" / "formats" / "local_report.json"
+REPORT = Path(__file__).resolve().parents[2] / "docs" / "guides" / "formats" / "local_report.json"
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 ABS_PATH = re.compile(
     r"(^[A-Za-z]:[\\/])|(^\\\\)|(^/(home|Users|root|mnt|var|tmp|opt|etc)/)|(^~[\\/])"

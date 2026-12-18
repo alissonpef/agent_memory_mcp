@@ -5,11 +5,15 @@ from __future__ import annotations
 
 import json
 import shutil
+import sqlite3
 from pathlib import Path
 
 import pytest
 
+from memkeep.config import load_settings
 from memkeep.eval.guard import CloudDatasetError, assert_cloud_allowed, is_synthetic_dataset
+from memkeep.eval.runner import EvalRunOptions, run_eval
+from memkeep.eval.tracking import Tracker
 
 DATASET = Path("datasets/synthetic/v1")
 
@@ -58,8 +62,6 @@ def test_cloud_provider_refused_when_an_unlisted_transcript_is_added(tmp_path: P
 
 
 def test_cloud_provider_refused_when_the_sqlite_fixture_changes(tmp_path: Path) -> None:
-    import sqlite3
-
     copy = tmp_path / "v1"
     shutil.copytree(DATASET, copy)
     manifest = json.loads((copy / "MANIFEST.json").read_text("utf-8"))
@@ -83,10 +85,6 @@ def test_cloud_provider_refused_for_an_agent_home(tmp_path: Path) -> None:
 
 
 def test_run_eval_checks_the_guard_before_building_anything(tmp_path: Path) -> None:
-    from memkeep.config import load_settings
-    from memkeep.eval.runner import run_eval
-    from memkeep.eval.tracking import Tracker
-
     (tmp_path / "golden_queries.jsonl").write_text("", encoding="utf-8")
     scratch = tmp_path / "scratch"
     with pytest.raises(CloudDatasetError):
@@ -95,7 +93,6 @@ def test_run_eval_checks_the_guard_before_building_anything(tmp_path: Path) -> N
             profile="full",
             tracker=Tracker(None),
             settings=load_settings(None, {"data_dir": str(tmp_path / "d")}),
-            llm_provider="gemini",
-            scratch=scratch,
+            options=EvalRunOptions(llm_provider="gemini", scratch=scratch),
         )
     assert not scratch.exists()  # nothing was ingested or sent

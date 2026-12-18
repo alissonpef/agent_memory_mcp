@@ -104,7 +104,7 @@ def test_degraded_backend_without_index(tmp_path: Path) -> None:
 def test_connect_without_daemon_and_no_autostart(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(HttpBackend, "ping", lambda self, timeout=1.0: False)
+    monkeypatch.setattr(HttpBackend, "ping", lambda self, timeout_s=1.0: False)
     spawned: list[object] = []
     monkeypatch.setattr(stdio_shim, "spawn_daemon", lambda *a: spawned.append(a))
     settings = load_settings(None, {"data_dir": str(tmp_path)})

@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
-import sys
+from importlib import import_module
 from pathlib import Path
 from types import ModuleType
 
@@ -13,21 +12,19 @@ import pytest
 from memkeep.config import load_settings
 from memkeep.daemon import build_services
 from memkeep.embed.fake import HashEmbedder
+from memkeep.eval.corpus import CorpusOptions, build_corpus
 from memkeep.models.search import SearchRequest
 from memkeep.paths import discover_agent_roots
-from memkeep.search.service import SearchService
+from memkeep.search.service import SearchRuntime, SearchService
 from memkeep.store.vectors import InMemoryVectorStore
-
-SCRIPTS = Path(__file__).parents[2] / "scripts"
 
 
 def _load(name: str) -> ModuleType:
-    sys.path.insert(0, str(SCRIPTS))
-    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
-    assert spec and spec.loader
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    mapping = {
+        "convert_longmemeval": "memkeep.eval.converters.longmemeval",
+        "convert_swe_traj": "memkeep.eval.converters.swe_traj",
+    }
+    return import_module(mapping[name])
 
 
 def _ingest(homes: Path, data: Path):  # type: ignore[no-untyped-def]
@@ -101,7 +98,11 @@ def test_longmemeval_conversion_labels_point_at_ingested_messages(tmp_path: Path
     try:
         ids = {r[0] for r in svc.db.query("SELECT message_id FROM messages")}
         assert ku["relevant_message_ids"][0] in ids
-        search = SearchService(svc.store, svc.settings, vectors=svc.vectors, embedder=svc.embedder)
+        search = SearchService(
+            svc.store,
+            svc.settings,
+            SearchRuntime(vectors=svc.vectors, embedder=svc.embedder),
+        )
         res = search.search(
             SearchRequest(query=ku["query"], repo=ku["filters"]["repo"], rerank="off"),
             fallback_cwd="",
@@ -122,7 +123,7 @@ def test_longmemeval_date_parsing_and_filter() -> None:
 
 def test_swe_traj_conversion_and_attribution(tmp_path: Path) -> None:
     pa = pytest.importorskip("pyarrow")
-    import pyarrow.parquet as pq
+    pq = pytest.importorskip("pyarrow.parquet")
 
     mod = _load("convert_swe_traj")
     rows = [
@@ -153,8 +154,6 @@ def test_swe_traj_conversion_and_attribution(tmp_path: Path) -> None:
 
 
 def test_eval_corpus_can_ingest_distractors(tmp_path: Path) -> None:
-    from memkeep.eval.corpus import build_corpus
-
     swe = _load("convert_swe_traj")
     swe.convert(
         [{"instance_id": "a__b-1", "trajectory": [
@@ -162,12 +161,13 @@ def test_eval_corpus_can_ingest_distractors(tmp_path: Path) -> None:
         tmp_path / "noise",
         10,
     )  # fmt: skip
-    plain = build_corpus(Path("datasets/synthetic/v1"), tmp_path / "a", seed_decisions=False)
+    plain = build_corpus(
+        Path("datasets/synthetic/v1"), tmp_path / "a", CorpusOptions(seed_decisions=False)
+    )
     noisy = build_corpus(
         Path("datasets/synthetic/v1"),
         tmp_path / "b",
-        seed_decisions=False,
-        distractors=tmp_path / "noise" / "homes",
+        CorpusOptions(seed_decisions=False, distractors=tmp_path / "noise" / "homes"),
     )
     try:
         n = lambda c: c.services.db.scalar("SELECT COUNT(*) FROM messages")  # noqa: E731

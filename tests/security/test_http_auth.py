@@ -135,8 +135,8 @@ def test_ui_status_and_search_fragments(client: TestClient, token: str) -> None:
     client.cookies.set(COOKIE_NAME, token)
     status = client.get("/status")
     assert status.status_code == 200
-    assert "Em funcionamento" in status.text
-    assert "Modo offline" in status.text
+    assert "Running" in status.text
+    assert "Offline mode" in status.text
     assert client.get("/status/fragment").status_code == 200
 
     page = client.get("/search")
@@ -148,14 +148,14 @@ def test_ui_status_and_search_fragments(client: TestClient, token: str) -> None:
         headers={"HX-Request": "true"},
     )
     assert results.status_code == 200
-    assert "resultado" in results.text
-    assert '<html' not in results.text
+    assert "result" in results.text
+    assert "<html" not in results.text
     # A search arriving directly from the home page must use the same global
     # scope that the UI displays, even when several repositories exist.
     global_results = client.get("/search", params={"q": "banco vetorial"})
     assert global_results.status_code == 200
     assert "REPO_AMBIGUOUS" not in global_results.text
-    assert "resultado" in global_results.text
+    assert "result" in global_results.text
     client.cookies.clear()
 
 
@@ -168,11 +168,11 @@ def test_search_opens_matching_message(client: TestClient, token: str, seeded: S
     client.cookies.set(COOKIE_NAME, token)
     page = client.get(f"/sessions/{hit.session_id}", params={"message": hit.message_ids[0]})
     assert page.status_code == 200
-    assert 'id="mensagem-encontrada"' in page.text
-    assert "ao redor do trecho encontrado" in page.text
+    assert 'id="found-message"' in page.text
+    assert "around the matched excerpt" in page.text
     missing = client.get(f"/sessions/{hit.session_id}", params={"message": "missing"})
     assert missing.status_code == 200
-    assert "não está mais disponível" in missing.text
+    assert "no longer available" in missing.text
     client.cookies.clear()
 
 
@@ -188,7 +188,7 @@ def test_search_stream_reports_completed_stages(client: TestClient, token: str) 
         json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")
     ]
     assert [event["completed"] for event in events] == [0, 1, 2, 3, 4]
-    assert "resultados exibidos" in events[-1]["html"]
+    assert "results shown" in events[-1]["html"]
     assert "<html" not in events[-1]["html"]
     client.cookies.clear()
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import itertools
 import json
+from dataclasses import dataclass
 from typing import Any
 
 from memkeep.ingest.chunker import build_chunks, chunk_id, estimate_tokens, ident_terms
@@ -16,24 +17,29 @@ SESSION = {
 }
 
 
+@dataclass(frozen=True)
+class _RowOpts:
+    active: bool = True
+    inherited: bool = False
+    calls: list[dict[str, Any]] | None = None
+
+
 def _row(
     i: int,
     role: str,
     kind: str,
     text: str,
-    *,
-    active: bool = True,
-    inherited: bool = False,
-    calls: list[dict[str, Any]] | None = None,
+    opts: _RowOpts | None = None,
 ) -> dict[str, Any]:
+    cfg = opts or _RowOpts()
     return {
         "message_id": f"codex:s1:item-{i}",
         "role": role,
         "kind": kind,
         "text": text,
-        "tool_calls_json": json.dumps(calls) if calls else None,
-        "is_active_branch": int(active),
-        "inherited": int(inherited),
+        "tool_calls_json": json.dumps(cfg.calls) if cfg.calls else None,
+        "is_active_branch": int(cfg.active),
+        "inherited": int(cfg.inherited),
         "ts": f"2026-12-01T10:{i:02d}:00.000Z",
     }
 
@@ -68,9 +74,15 @@ def test_one_chunk_per_turn_with_tool_summaries() -> None:
             "assistant",
             "tool_call",
             "",
-            calls=[{"name": "shell", "command": "pytest -q", "call_id": "c1"}],
+            _RowOpts(calls=[{"name": "shell", "command": "pytest -q", "call_id": "c1"}]),
         ),
-        _row(3, "tool", "tool_result", "3 passed", calls=[{"name": "tool_result", "exit_code": 0}]),
+        _row(
+            3,
+            "tool",
+            "tool_result",
+            "3 passed",
+            _RowOpts(calls=[{"name": "tool_result", "exit_code": 0}]),
+        ),
         _row(4, "assistant", "text", "Tudo verde."),
         _row(5, "user", "text", "agora o lint"),
         _row(6, "assistant", "thinking", "pensando..."),
@@ -126,9 +138,9 @@ def test_giant_message_split_into_parts() -> None:
 
 def test_discarded_and_inherited_messages() -> None:
     rows = [
-        _row(1, "user", "text", "herdada do pai", inherited=True),
+        _row(1, "user", "text", "herdada do pai", _RowOpts(inherited=True)),
         _row(2, "user", "text", "ramo ativo"),
-        _row(3, "user", "text", "ramo descartado POISON-X", active=False),
+        _row(3, "user", "text", "ramo descartado POISON-X", _RowOpts(active=False)),
     ]
     chunks = build_chunks(SESSION, rows, max_tokens=450)
     by_active = {c["is_active"]: c["text"] for c in chunks}
@@ -143,7 +155,7 @@ def test_echo_calls_not_rendered() -> None:
             "assistant",
             "text",
             "vou buscar",
-            calls=[{"name": "mcp__memkeep__search_memory", "echo": True}],
+            _RowOpts(calls=[{"name": "mcp__memkeep__search_memory", "echo": True}]),
         ),
     ]
     assert "memkeep" not in build_chunks(SESSION, rows, max_tokens=450)[0]["text"]

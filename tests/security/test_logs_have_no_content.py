@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import sys
 from pathlib import Path
 
 import pytest
@@ -71,6 +72,10 @@ def test_pipeline_search_handoff_and_consolidation_log_no_content(
     assert seen > 100
 
 
+def _raise_secret_error() -> None:
+    raise ValueError("secret transcript text")
+
+
 def test_formatter_truncates_and_never_prints_exception_messages() -> None:
     fmt = JsonFormatter()
     long = "x" * 1000
@@ -78,10 +83,8 @@ def test_formatter_truncates_and_never_prints_exception_messages() -> None:
     out = json.loads(fmt.format(rec))
     assert len(out["event"]) == MAX_EVENT_CHARS and out["event"].endswith("…")
     try:
-        raise ValueError("secret transcript text")
+        _raise_secret_error()
     except ValueError:
-        import sys
-
         rec = logging.LogRecord("t", logging.ERROR, __file__, 1, "failed", None, sys.exc_info())
     out = json.loads(fmt.format(rec))
     assert out["exc_type"] == "ValueError" and "secret" not in json.dumps(out)

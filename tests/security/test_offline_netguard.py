@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import socket
 from collections.abc import Iterator
 from pathlib import Path
@@ -107,8 +108,6 @@ def test_netguard_blocks_remote_and_allows_loopback(guard: list[str]) -> None:
 
 
 def test_offline_sets_library_switches(guard: list[str]) -> None:
-    import os
-
     for key, value in netguard.OFFLINE_ENV.items():
         assert os.environ[key] == value
 

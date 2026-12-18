@@ -3,15 +3,26 @@
 from __future__ import annotations
 
 import os
+import shutil
+import socket
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from memkeep.daemon import Services
+from memkeep.backend import LocalBackend
+from memkeep.config import load_settings
+from memkeep.consolidate.runner import Consolidator
+from memkeep.daemon import Services, build_services
 from memkeep.embed.fake import HashEmbedder
 from memkeep.eval.datasets import SyntheticDataset, materialize_tree
+from memkeep.llm.gateway import LlmGateway
+from memkeep.llm.providers import FakeChat, make_fake_chat_model
+from memkeep.models.tools import RememberInput
+from memkeep.netguard import is_loopback
+from memkeep.paths import discover_agent_roots
+from memkeep.store.vectors import InMemoryVectorStore
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SYNTHETIC_V1 = REPO_ROOT / "datasets" / "synthetic" / "v1"
@@ -37,10 +48,6 @@ def _no_network() -> Iterator[None]:
     """Refuse every non-loopback connection for the whole run, so an accidental real model
     download or telemetry call fails loudly instead of passing silently on a dev machine.
     Independent of ``memkeep.netguard`` (whose own tests stack on top of this layer)."""
-    import socket
-
-    from memkeep.netguard import is_loopback
-
     real = (socket.socket.connect, socket.socket.connect_ex, socket.create_connection)
     real_gai = socket.getaddrinfo
 
@@ -135,17 +142,11 @@ def fake_embedder() -> HashEmbedder:
 @pytest.fixture
 def fake_chat_model() -> Iterator[Callable[[list[str | dict[str, Any]]], Any]]:
     """Factory: ``fake_chat_model([...responses])`` returns a scripted LangChain chat model."""
-    from memkeep.llm.providers import make_fake_chat_model
-
     yield make_fake_chat_model
 
 
 def build_test_services(data_dir: Path, **overrides: Any) -> Services:
     """Services on ``data_dir`` with the deterministic embedder and an in-memory vector store."""
-    from memkeep.config import load_settings
-    from memkeep.daemon import build_services
-    from memkeep.store.vectors import InMemoryVectorStore
-
     cfg: dict[str, Any] = {"data_dir": str(data_dir), "embedding": {"provider": "fake"}}
     cfg.update(overrides)
     settings = load_settings(data_dir / "no-config.toml", cfg)
@@ -169,8 +170,6 @@ def services_factory(tmp_path: Path) -> Iterator[Callable[..., Services]]:
 @pytest.fixture(scope="session")
 def ingested(synthetic_homes: Path, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Services]:
     """The materialized synthetic dataset ingested once (full) and embedded with HashEmbedder."""
-    from memkeep.paths import discover_agent_roots
-
     svc = build_test_services(tmp_path_factory.mktemp("ingested") / "data")
     stats = svc.pipeline.ingest_all(discover_agent_roots([synthetic_homes]), full=True)
     assert stats.files_error == 0, stats.errors
@@ -181,10 +180,6 @@ def ingested(synthetic_homes: Path, tmp_path_factory: pytest.TempPathFactory) ->
 
 def clone_services(src: Services, dst_dir: Path) -> Services:
     """Copy of an ingested data dir (SQLite + salt + in-memory vectors) for tests that write."""
-    import shutil
-
-    from memkeep.store.vectors import InMemoryVectorStore
-
     src.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     dst_dir.mkdir(parents=True)
     for name in ("memkeep.db", "salt"):
@@ -215,8 +210,6 @@ ACME_VECTOR_STORE = (
 
 
 def seed_acme_decisions(backend: Any) -> None:
-    from memkeep.models.tools import RememberInput
-
     for did, title, rationale, at, supersedes in ACME_VECTOR_STORE:
         backend.remember(
             RememberInput(
@@ -235,8 +228,6 @@ def seed_acme_decisions(backend: Any) -> None:
 @pytest.fixture(scope="session")
 def seeded(ingested: Services, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Services]:
     """``ingested`` + the acme vector-store decisions created through ``remember``."""
-    from memkeep.backend import LocalBackend
-
     svc = clone_services(ingested, tmp_path_factory.mktemp("seeded") / "data")
     seed_acme_decisions(LocalBackend(svc))
     svc.embed_pending()
@@ -257,10 +248,6 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 def start_pending_review(svc: Services, title: str = "Usar httpx") -> tuple[str, str]:
     """Run a scripted consolidation over a synthetic acme-billing session until it stops on a
     low-confidence candidate (0.6) waiting for review. Returns ``(session_id, review_id)``."""
-    from memkeep.consolidate.runner import Consolidator
-    from memkeep.llm.gateway import LlmGateway
-    from memkeep.llm.providers import FakeChat
-
     row = svc.db.query_one(
         "SELECT s.session_id FROM sessions s JOIN repos r ON r.repo_id = s.repo_id "
         "WHERE r.name = 'acme-billing' AND s.parent_session_id IS NULL "

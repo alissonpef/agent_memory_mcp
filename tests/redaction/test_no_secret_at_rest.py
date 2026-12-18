@@ -26,10 +26,9 @@ def _needles(value: str) -> set[bytes]:
     return {n for n in out if len(n) >= 8}
 
 
-def test_data_dir_bytes_contain_no_planted_secret(
-    materialized_dataset: SyntheticDataset, tmp_path: Path
-) -> None:
-    data_dir = tmp_path / "data"
+def _exercise_and_snapshot(
+    materialized_dataset: SyntheticDataset, data_dir: Path
+) -> dict[Path, bytes]:
     settings = load_settings(None, {"data_dir": str(data_dir), "embedding": {"provider": "fake"}})
     svc = build_services(settings, embedder=HashEmbedder(dim=384))  # real Chroma on disk
     (data_dir / "logs").mkdir(parents=True, exist_ok=True)
@@ -61,6 +60,14 @@ def test_data_dir_bytes_contain_no_planted_secret(
         root.setLevel(old_level)
         handler.close()
         svc.close()
+    return files_before
+
+
+def test_data_dir_bytes_contain_no_planted_secret(
+    materialized_dataset: SyntheticDataset, tmp_path: Path
+) -> None:
+    data_dir = tmp_path / "data"
+    files_before = _exercise_and_snapshot(materialized_dataset, data_dir)
     files_after = {p: p.read_bytes() for p in data_dir.rglob("*") if p.is_file()}
     names = {p.name for p in files_before}
     assert "memkeep.db" in names and "memkeep.log" in names

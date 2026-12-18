@@ -32,7 +32,7 @@
         }
       ],
       "default": null,
-      "description": "null = todas; \"@current\" = branch atual do cwd",
+      "description": "null = all; \"@current\" = current branch of cwd",
       "title": "Branch"
     },
     "cwd": {
@@ -114,7 +114,7 @@
         }
       ],
       "default": null,
-      "description": "repo_id, nome ou caminho; null = inferir do cwd",
+      "description": "repo_id, name, or path; null = infer from cwd",
       "title": "Repo"
     },
     "rerank": {

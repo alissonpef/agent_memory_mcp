@@ -9,15 +9,24 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from google.genai.errors import ClientError
 from pydantic import BaseModel
 
 from memkeep.config import Settings, load_settings
 from memkeep.daemon import Services
-from memkeep.llm.gateway import LlmCallError, LlmGateway
+from memkeep.llm.gateway import CallTarget, LlmCallError, LlmGateway
 from memkeep.llm.policy import PolicyBlockedError, RepoPolicy, choose_provider
-from memkeep.llm.providers import FakeChat, GeminiChat, LlmOutputError, _parsed, is_rate_limit
+from memkeep.llm.providers import (
+    MAX_OUTPUT_TOKENS,
+    FakeChat,
+    GeminiChat,
+    LlmOutputError,
+    OllamaChat,
+    _parsed,
+    is_rate_limit,
+)
 from memkeep.llm.ratelimit import Limits, RateLimitedError, RateLimiter
-from memkeep.models.guards import RedactedText
+from memkeep.models.guards import RedactedText, ResidualSecretError
 from memkeep.models.tools import MemkeepToolError
 
 
@@ -141,18 +150,18 @@ def test_gateway_audits_every_outcome_without_content(
     text = RedactedText.trusted("janela redigida")
 
     with pytest.raises(PolicyBlockedError):
-        gw.complete(Answer, system="s", user=text, purpose="extract", repo_id="path:conf")
+        gw.complete(Answer, system="s", user=text, target=CallTarget("extract", "path:conf"))
     assert (
-        gw.complete(Answer, system="s", user=text, purpose="extract", repo_id="path:open").value
+        gw.complete(Answer, system="s", user=text, target=CallTarget("extract", "path:open")).value
         == "ok"
     )
     # provider 429 → falls back to the local model
     assert (
-        gw.complete(Answer, system="s", user=text, purpose="judge", repo_id="path:open").value
+        gw.complete(Answer, system="s", user=text, target=CallTarget("judge", "path:open")).value
         == "local"
     )
     with pytest.raises(LlmCallError) as exc:
-        gw.complete(Answer, system="s", user=text, purpose="judge", repo_id="path:open")
+        gw.complete(Answer, system="s", user=text, target=CallTarget("judge", "path:open"))
     assert "SECRET" not in str(exc.value)
     assert _calls(svc) == [
         ("gemini", "extract", 0, "path:conf", "blocked_policy"),
@@ -169,7 +178,7 @@ def test_gateway_requires_redacted_text(services_factory: Callable[..., Services
     svc = services_factory()
     gw, _ = _gateway(svc, _settings(provider="fake"), fake=FakeChat([{"value": "x"}]))
     with pytest.raises(TypeError, match="RedactedText"):
-        gw.complete(Answer, system="s", user="raw text", purpose="extract", repo_id=None)  # type: ignore[arg-type]
+        gw.complete(Answer, system="s", user="raw text", target=CallTarget("extract", None))  # type: ignore[arg-type]
     assert _calls(svc) == []
 
 
@@ -182,9 +191,9 @@ def test_gateway_local_budget_exhausted_without_fallback_raises(
     cloud = FakeChat([{"value": "a"}], provider="gemini")
     gw, _ = _gateway(svc, settings, gemini=cloud)
     text = RedactedText.trusted("t")
-    gw.complete(Answer, system="s", user=text, purpose="extract", repo_id="path:open")
+    gw.complete(Answer, system="s", user=text, target=CallTarget("extract", "path:open"))
     with pytest.raises(RateLimitedError) as exc:
-        gw.complete(Answer, system="s", user=text, purpose="extract", repo_id="path:open")
+        gw.complete(Answer, system="s", user=text, target=CallTarget("extract", "path:open"))
     assert exc.value.scope == "rpd"
     assert [r[2] for r in _calls(svc)] == [1, 0]  # the refused call never left the machine
     assert len(cloud.calls) == 1
@@ -194,8 +203,6 @@ def test_gateway_local_budget_exhausted_without_fallback_raises(
 
 
 def test_client_error_mapping(monkeypatch: pytest.MonkeyPatch) -> None:
-    from google.genai.errors import ClientError
-
     assert is_rate_limit(ClientError(429, {"error": {"status": "RESOURCE_EXHAUSTED"}}))
     assert not is_rate_limit(ClientError(400, {"error": {"status": "INVALID_ARGUMENT"}}))
     assert not is_rate_limit(ValueError("x"))
@@ -210,8 +217,6 @@ def test_client_error_mapping(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_ollama_output_is_capped_so_a_looping_model_cannot_hold_the_queue() -> None:
     """Regression: llama3.1:8b once generated >11k tokens in a single call (no `num_predict`)."""
-    from memkeep.llm.providers import MAX_OUTPUT_TOKENS, OllamaChat
-
     chat = OllamaChat("any-model", "http://127.0.0.1:11434")
     assert chat._llm.num_predict == MAX_OUTPUT_TOKENS <= 2048
 
@@ -221,8 +226,6 @@ def test_cloud_call_rescans_text_typed_as_redacted(
 ) -> None:
     """A prompt builder can wrap raw text with ``RedactedText.trusted``; the cloud path still
     refuses it, audits the refusal and never calls the provider (the local model is unaffected)."""
-    from memkeep.models.guards import ResidualSecretError
-
     svc = services_factory()
     _repo(svc, "path:open", confidential=False, cloud=True)
     cloud = FakeChat([{"value": "never"}], provider="gemini")
@@ -231,11 +234,11 @@ def test_cloud_call_rescans_text_typed_as_redacted(
         svc, _settings(provider="gemini", ollama_model="qwen"), gemini=cloud, ollama=local
     )
     alphabet = string.ascii_letters + string.digits
-    rng = random.Random(7)  # seeded: deterministic, and no secret-shaped literal in the repo
+    rng = random.Random(7)  # noqa: S311  # deterministic seeded fake token, no secret literal
     token = "ghp_" + "".join(rng.choice(alphabet) for _ in range(36))
     leaky = RedactedText.trusted(f"usar o token {token} no deploy")
     with pytest.raises(ResidualSecretError) as exc:
-        gw.complete(Answer, system="s", user=leaky, purpose="extract", repo_id="path:open")
+        gw.complete(Answer, system="s", user=leaky, target=CallTarget("extract", "path:open"))
     assert token not in str(exc.value)
     assert _calls(svc) == [("gemini", "extract", 0, "path:open", "blocked_policy")]
     assert len(cloud.calls) == 0
@@ -243,7 +246,7 @@ def test_cloud_call_rescans_text_typed_as_redacted(
     gw_local, _ = _gateway(svc, _settings(provider="ollama", ollama_model="qwen"), ollama=local)
     assert (
         gw_local.complete(
-            Answer, system="s", user=leaky, purpose="extract", repo_id="path:open"
+            Answer, system="s", user=leaky, target=CallTarget("extract", "path:open")
         ).value
         == "local"
     )

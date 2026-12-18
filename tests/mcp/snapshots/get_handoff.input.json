@@ -91,7 +91,7 @@
         }
       ],
       "default": null,
-      "description": "força a sessão-base; null = última sessão ativa do repo/branch",
+      "description": "force base session; null = latest active session of repo/branch",
       "title": "Session Id"
     },
     "summary_mode": {
