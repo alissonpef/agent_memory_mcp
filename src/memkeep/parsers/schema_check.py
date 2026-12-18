@@ -20,26 +20,36 @@ from memkeep.models.canonical import Agent
 GEMINI_CONTROL_KEYS = ("$rewindTo", "$patch", "$set")
 
 
+def _codex_type(obj: dict[str, Any]) -> str:
+    t = str(obj.get("type", "<none>"))
+    payload = obj.get("payload")
+    if isinstance(payload, dict) and isinstance(payload.get("type"), str):
+        return f"{t}/{payload['type']}"
+    return t
+
+
+def _gemini_type(obj: dict[str, Any]) -> str:
+    for ctl in GEMINI_CONTROL_KEYS:
+        if ctl in obj:
+            return ctl
+    if "sessionId" in obj and "projectHash" in obj:
+        return "metadata"
+    return f"message/{obj.get('type', '<none>')}"
+
+
 def line_type(agent: Agent, obj: dict[str, Any]) -> str:
     """Name of the record type used as key in the expected schema."""
     if agent is Agent.CLAUDE_CODE:
         t = str(obj.get("type", "<none>"))
-        if t == "system" and isinstance(obj.get("subtype"), str):
-            return f"system/{obj['subtype']}"
-        return t
+        return (
+            f"system/{obj['subtype']}"
+            if t == "system" and isinstance(obj.get("subtype"), str)
+            else t
+        )
     if agent is Agent.CODEX:
-        t = str(obj.get("type", "<none>"))
-        payload = obj.get("payload")
-        if isinstance(payload, dict) and isinstance(payload.get("type"), str):
-            return f"{t}/{payload['type']}"
-        return t
+        return _codex_type(obj)
     if agent is Agent.GEMINI_CLI:
-        for ctl in GEMINI_CONTROL_KEYS:
-            if ctl in obj:
-                return ctl
-        if "sessionId" in obj and "projectHash" in obj:
-            return "metadata"
-        return f"message/{obj.get('type', '<none>')}"
+        return _gemini_type(obj)
     return str(obj.get("type", "<none>"))
 
 
@@ -82,26 +92,27 @@ def _missing(obj: dict[str, Any], required: list[str]) -> list[str]:
     return [k for k in required if k not in obj]
 
 
-def _check_record(
-    agent: Agent,
-    t: str,
-    obj: dict[str, Any],
-    expected: dict[str, Any],
-    where: str,
-    result: SchemaCheckResult,
-) -> None:
+@dataclass(frozen=True)
+class _RecordTarget:
+    agent: Agent
+    expected: dict[str, Any]
+    result: SchemaCheckResult
+
+
+def _check_record(target: _RecordTarget, t: str, obj: dict[str, Any], where: str) -> None:
+    expected, result = target.expected, target.result
     spec = expected.get("line_types", {}).get(t)
     if spec is None:
         return
     for k in _missing(obj, spec.get("required", [])):
         result.problems.append(f"{where}: {t} missing {k}")
-    if agent is Agent.CODEX:
+    if target.agent is Agent.CODEX:
         req = expected.get("payload_required", {}).get(t)
         payload = obj.get("payload")
         if req and isinstance(payload, dict):
             for k in _missing(payload, req):
                 result.problems.append(f"{where}: {t} payload missing {k}")
-    if agent is Agent.GEMINI_CLI and t == "message/gemini":
+    if target.agent is Agent.GEMINI_CLI and t == "message/gemini":
         for tc in obj.get("toolCalls") or []:
             if isinstance(tc, dict):
                 for k in _missing(tc, expected.get("tool_call_required", [])):
@@ -112,6 +123,7 @@ def check_file(
     agent: Agent, path: Path, expected: dict[str, Any], result: SchemaCheckResult, label: str
 ) -> None:
     result.files += 1
+    target = _RecordTarget(agent=agent, expected=expected, result=result)
     if path.suffix == ".json":
         try:
             root = json.loads(path.read_text(encoding="utf-8"))
@@ -123,12 +135,12 @@ def check_file(
             return
         result.records += 1
         result.types_seen["<legacy-json-root>"] += 1
-        _check_record(agent, "<legacy-json-root>", root, expected, label, result)
+        _check_record(target, "<legacy-json-root>", root, label)
         for i, msg in enumerate(root.get("messages") or []):
             if isinstance(msg, dict):
                 t = f"message/{msg.get('type', '<none>')}"
                 result.types_seen[f"legacy/{msg.get('type', '<none>')}"] += 1
-                _check_record(agent, t, msg, expected, f"{label}[{i}]", result)
+                _check_record(target, t, msg, f"{label}[{i}]")
         return
     for n, obj in enumerate(iter_complete_json_lines(path), start=1):
         if obj is None:
@@ -137,7 +149,7 @@ def check_file(
         result.records += 1
         t = line_type(agent, obj)
         result.types_seen[t] += 1
-        _check_record(agent, t, obj, expected, f"{label}:{n}", result)
+        _check_record(target, t, obj, f"{label}:{n}")
 
 
 def check_sqlite(

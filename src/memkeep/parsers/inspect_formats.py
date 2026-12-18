@@ -6,8 +6,8 @@ contains message text, full paths, account ids or e-mails. SQLite files are open
 are warnings, missing required fields are failures.
 
 Usage:
-    uv run python scripts/inspect_local_formats.py [--homes DIR ...] \
-        [--out docs/formats/local_report.json]
+    uv run python -m memkeep.parsers.inspect_formats [--homes DIR ...] \
+        [--out docs/guides/formats/local_report.json]
 """
 
 from __future__ import annotations
@@ -22,15 +22,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-
 from memkeep.models.canonical import Agent
 from memkeep.parsers.discovery import discover
 from memkeep.parsers.schema_check import iter_complete_json_lines as _iter_lines
 from memkeep.parsers.schema_check import line_type
 from memkeep.paths import discover_agent_roots
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[3]
 EXPECTED_DIR = REPO / "tests" / "contract" / "expected_schemas"
 _SAFE_KEY = re.compile(r"^[A-Za-z_$][A-Za-z0-9_$\-]{0,47}$")
 _VERSION = re.compile(r"^\d+\.\d+(\.\d+)?([.-][A-Za-z0-9]+)?$")
@@ -137,7 +135,9 @@ def _sqlite_schema(path: Path) -> dict[str, Any]:
                 continue
             try:
                 cols = [r[1] for r in con.execute(f'PRAGMA table_info("{t}")')]
-                rows = con.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0]
+                rows = con.execute(
+                    f'SELECT COUNT(*) FROM "{t}"'  # noqa: S608  # t validated against _SAFE_KEY
+                ).fetchone()[0]
             except sqlite3.Error:
                 continue
             out[t] = {"columns": [_key(c) for c in cols], "rows": rows}
@@ -146,68 +146,85 @@ def _sqlite_schema(path: Path) -> dict[str, Any]:
     return out
 
 
+def _record_line_stats(
+    agent: Agent, obj: Any, stats: dict[str, TypeStats], counters: dict[str, Any]
+) -> None:
+    if not isinstance(obj, dict):
+        counters["bad_lines"] += 1
+        return
+    t = line_type(agent, obj)
+    stats[t].add(obj)
+    _content_block_types(agent, obj, counters["blocks"])
+    v = obj.get("version")
+    if agent is Agent.CLAUDE_CODE and isinstance(v, str) and _VERSION.match(v):
+        counters["versions"][v] += 1
+    payload = obj.get("payload")
+    cv = payload.get("cli_version") if isinstance(payload, dict) else None
+    if agent is Agent.CODEX and isinstance(cv, str) and _VERSION.match(cv):
+        counters["versions"][cv] += 1
+
+
+def _process_format_file(
+    agent: Agent,
+    f: Any,
+    stats: dict[str, TypeStats],
+    counters: dict[str, Any],
+) -> None:
+    if f.format == "sqlite":
+        counters["sqlite"][f.path.name] = _sqlite_schema(f.path)
+        return
+    if f.role == "ignored":
+        return
+    counters["sizes"].append(f.path.stat().st_size)
+    if f.format == "json":
+        try:
+            obj = json.loads(f.path.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            counters["bad_lines"] += 1
+            return
+        if isinstance(obj, dict):
+            stats["<legacy-json-root>"].add(obj)
+            for m in obj.get("messages", []) or []:
+                if isinstance(m, dict):
+                    stats[f"legacy/{m.get('type', '<none>')}"].add(m)
+        return
+    for obj in _iter_lines(f.path):
+        _record_line_stats(agent, obj, stats, counters)
+    if agent is Agent.CLAUDE_CODE and f.role == "main":
+        counters["branch_totals"].update(_claude_branch_stats(f.path))
+
+
 def inspect_agent(agent: Agent, roots: list[Path]) -> dict[str, Any]:
     files = list(discover(agent, roots))
     stats: dict[str, TypeStats] = defaultdict(TypeStats)
-    blocks: Counter[str] = Counter()
-    versions: Counter[str] = Counter()
-    bad_lines = 0
-    sizes = []
-    branch_totals: Counter[str] = Counter()
-    sqlite: dict[str, Any] = {}
+    counters: dict[str, Any] = {
+        "blocks": Counter(),
+        "versions": Counter(),
+        "bad_lines": 0,
+        "sizes": [],
+        "branch_totals": Counter(),
+        "sqlite": {},
+    }
     roles = Counter(f.role for f in files)
     for f in files:
-        if f.format == "sqlite":
-            sqlite[f.path.name] = _sqlite_schema(f.path)
-            continue
-        if f.role == "ignored":
-            continue
-        sizes.append(f.path.stat().st_size)
-        if f.format == "json":
-            try:
-                obj = json.loads(f.path.read_text(encoding="utf-8"))
-            except (ValueError, OSError):
-                bad_lines += 1
-                continue
-            if isinstance(obj, dict):
-                stats["<legacy-json-root>"].add(obj)
-                for m in obj.get("messages", []) or []:
-                    if isinstance(m, dict):
-                        stats[f"legacy/{m.get('type', '<none>')}"].add(m)
-            continue
-        for obj in _iter_lines(f.path):
-            if not isinstance(obj, dict):
-                bad_lines += 1
-                continue
-            t = line_type(agent, obj)
-            stats[t].add(obj)
-            _content_block_types(agent, obj, blocks)
-            v = obj.get("version")
-            if agent is Agent.CLAUDE_CODE and isinstance(v, str) and _VERSION.match(v):
-                versions[v] += 1
-            payload = obj.get("payload")
-            if agent is Agent.CODEX and isinstance(payload, dict):
-                cv = payload.get("cli_version")
-                if isinstance(cv, str) and _VERSION.match(cv):
-                    versions[cv] += 1
-        if agent is Agent.CLAUDE_CODE and f.role == "main":
-            branch_totals.update(_claude_branch_stats(f.path))
+        _process_format_file(agent, f, stats, counters)
+    sizes = counters["sizes"]
     report: dict[str, Any] = {
         "files": roles.get("main", 0),
         "subagent_files": roles.get("subagent", 0),
         "ignored_files": roles.get("ignored", 0),
         "total_bytes": sum(sizes),
         "max_file_bytes": max(sizes) if sizes else 0,
-        "bad_lines": bad_lines,
-        "cli_versions": dict(sorted(versions.items())),
+        "bad_lines": counters["bad_lines"],
+        "cli_versions": dict(sorted(counters["versions"].items())),
         "line_types": {k: v.to_json() for k, v in sorted(stats.items())},
     }
-    if blocks:
-        report["content_block_types"] = dict(sorted(blocks.items()))
-    if branch_totals:
-        report["branching"] = dict(sorted(branch_totals.items()))
-    if sqlite:
-        report["sqlite"] = sqlite
+    if counters["blocks"]:
+        report["content_block_types"] = dict(sorted(counters["blocks"].items()))
+    if counters["branch_totals"]:
+        report["branching"] = dict(sorted(counters["branch_totals"].items()))
+    if counters["sqlite"]:
+        report["sqlite"] = counters["sqlite"]
     return report
 
 
@@ -244,14 +261,16 @@ def check_expected(agent: str, report: dict[str, Any]) -> dict[str, list[str]]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--homes", type=Path, nargs="*", default=None)
-    ap.add_argument("--out", type=Path, default=REPO / "docs" / "formats" / "local_report.json")
+    ap.add_argument(
+        "--out", type=Path, default=REPO / "docs" / "guides" / "formats" / "local_report.json"
+    )
     args = ap.parse_args()
     roots = discover_agent_roots(args.homes or None)
     agents: dict[str, Any] = {}
     failures = 0
     for agent in (Agent.CLAUDE_CODE, Agent.CODEX, Agent.GEMINI_CLI, Agent.ANTIGRAVITY):
         agent_roots = roots.roots.get(agent, [])
-        rep = inspect_agent(agent, agent_roots) if agent_roots else {"files": 0}
+        rep: dict[str, Any] = inspect_agent(agent, agent_roots) if agent_roots else {"files": 0}
         rep["found"] = bool(agent_roots)
         if agent is Agent.CODEX:
             aux = _codex_aux(roots.bases.get(Agent.CODEX, []))
@@ -264,13 +283,13 @@ def main() -> int:
     report = {
         "report_version": 1,
         "generated_at": datetime.now(UTC).strftime("%Y-%m-%d"),
-        "generator": "scripts/inspect_local_formats.py",
+        "generator": "memkeep.parsers.inspect_formats",
         "platform": sys.platform,
         "agents": agents,
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, indent=1, sort_keys=False) + "\n", encoding="utf-8")
-    print(f"wrote {args.out.name}; schema failures={failures}")
+    sys.stdout.write(f"wrote {args.out.name}; schema failures={failures}\n")
     return 1 if failures else 0
 
 

@@ -29,31 +29,37 @@ class Node:
     tool_result_for: str | None = None
 
 
-def make_node(
-    *,
-    id: str,
-    parent: str | None,
-    order: int,
-    raw_type: str,
-    role: str,
-    kind: str,
-    is_sidechain: bool = False,
-    api_message_id: str | None = None,
-    tool_call_ids: Iterable[str | None] = (),
-    tool_result_for: str | None = None,
-) -> Node:
+@dataclass(frozen=True)
+class NodeSpec:
+    """Canonical message fields used to build a branching graph ``Node``."""
+
+    id: str
+    parent: str | None
+    order: int
+    raw_type: str
+    role: str
+    kind: str
+    is_sidechain: bool = False
+    api_message_id: str | None = None
+    tool_call_ids: Iterable[str | None] = ()
+    tool_result_for: str | None = None
+
+
+def make_node(spec: NodeSpec) -> Node:
     """Node from canonical fields. ``isMeta`` user lines (stored as ``kind=meta``) are not
     conversational (D-004); tool results are user lines and stay conversational."""
     return Node(
-        id=id,
-        parent=parent,
-        order=order,
-        raw_type=raw_type,
-        is_sidechain=is_sidechain,
-        is_meta=raw_type == "user" and role == "user" and kind == "meta",
-        api_message_id=api_message_id,
-        tool_use_ids=tuple(t for t in tool_call_ids if t) if raw_type == "assistant" else (),
-        tool_result_for=tool_result_for,
+        id=spec.id,
+        parent=spec.parent,
+        order=spec.order,
+        raw_type=spec.raw_type,
+        is_sidechain=spec.is_sidechain,
+        is_meta=spec.raw_type == "user" and spec.role == "user" and spec.kind == "meta",
+        api_message_id=spec.api_message_id,
+        tool_use_ids=tuple(t for t in spec.tool_call_ids if t)
+        if spec.raw_type == "assistant"
+        else (),
+        tool_result_for=spec.tool_result_for,
     )
 
 
@@ -61,16 +67,18 @@ def nodes_from_raw(messages: Iterable[RawMessage]) -> list[Node]:
     """Nodes keyed by native ids (tests and single-file use)."""
     return [
         make_node(
-            id=m.native_id,
-            parent=m.parent_native_id,
-            order=m.source_offset if m.source_offset is not None else i,
-            raw_type=m.raw_type,
-            role=str(m.role),
-            kind=str(m.kind),
-            is_sidechain=m.is_sidechain,
-            api_message_id=m.api_message_id,
-            tool_call_ids=[c.call_id for c in m.tool_calls],
-            tool_result_for=m.tool_result_for,
+            NodeSpec(
+                id=m.native_id,
+                parent=m.parent_native_id,
+                order=m.source_offset if m.source_offset is not None else i,
+                raw_type=m.raw_type,
+                role=str(m.role),
+                kind=str(m.kind),
+                is_sidechain=m.is_sidechain,
+                api_message_id=m.api_message_id,
+                tool_call_ids=[c.call_id for c in m.tool_calls],
+                tool_result_for=m.tool_result_for,
+            )
         )
         for i, m in enumerate(messages)
     ]
@@ -82,44 +90,10 @@ def _is_conv(n: Node, sidechain_session: bool) -> bool:
     )
 
 
-def claude_active(
-    nodes: Iterable[Node], leaf_hint: str | None, *, sidechain_session: bool = False
-) -> ActiveBranchResult:
-    """Active branch of one Claude Code session.
-
-    1. leaf = ``leaf_hint`` (``leafUuid`` of the last ``last-prompt``) if present, else the last
-       conversational node in file order.
-    2. D-003: if the leaf has descendants, advance to the latest conversational descendant.
-    3. Walk ancestors via ``parent``. Attachments stay in the chain (D-001). A compact boundary
-       whose logical parent is missing bridges to the last conversational node before it (D-002).
-    4. Sibling closure to a fixed point: same API ``message.id`` as an active assistant node, or a
-       ``tool_result`` for an active ``tool_use``.
-    """
-    by_id: dict[str, Node] = {}
-    for n in nodes:
-        by_id.setdefault(n.id, n)
-    if not by_id:
-        return ActiveBranchResult(method="claude:empty")
-    ordered = sorted(by_id.values(), key=lambda n: n.order)
-    conv = [n for n in ordered if _is_conv(n, sidechain_session)]
-    children: dict[str, list[Node]] = defaultdict(list)
-    for n in ordered:
-        if n.parent:
-            children[n.parent].append(n)
-
-    flags: list[str] = []
-    if leaf_hint and leaf_hint in by_id:
-        leaf: Node | None = by_id[leaf_hint]
-        method = "claude:last_prompt"
-    else:
-        leaf = conv[-1] if conv else None
-        method = "claude:last_node"
-    if leaf is None:
-        return ActiveBranchResult(discarded_ids={n.id for n in conv}, method="claude:no_leaf")
-
-    # D-003: stale leaf
-    stack, desc = [leaf.id], []
-    seen = {leaf.id}
+def _advance_stale_leaf(
+    leaf: Node, children: dict[str, list[Node]], sidechain_session: bool, flags: list[str]
+) -> Node:
+    stack, desc, seen = [leaf.id], [], {leaf.id}
     while stack:
         for ch in children.get(stack.pop(), []):
             if ch.id not in seen:
@@ -128,9 +102,14 @@ def claude_active(
                 stack.append(ch.id)
     desc_conv = [d for d in desc if _is_conv(d, sidechain_session)]
     if desc_conv:
-        leaf = max(desc_conv, key=lambda n: n.order)
         flags.append("stale_leaf")
+        return max(desc_conv, key=lambda n: n.order)
+    return leaf
 
+
+def _walk_ancestors(
+    leaf: Node, by_id: dict[str, Node], conv: list[Node], flags: list[str]
+) -> set[str]:
     active: set[str] = set()
     cur: Node | None = leaf
     while cur is not None and cur.id not in active:
@@ -140,7 +119,6 @@ def claude_active(
             cur = by_id[pid]
             continue
         if cur.raw_type == COMPACT_BOUNDARY:
-            # D-002: bridge over a compaction whose logical parent no longer exists
             before = [
                 n for n in conv if n.order < cur.order and not n.is_sidechain and n.id not in active
             ]
@@ -149,8 +127,10 @@ def claude_active(
                 cur = before[-1]
                 continue
         cur = None
+    return active
 
-    # sibling closure
+
+def _close_siblings(active: set[str], ordered: list[Node], by_id: dict[str, Node]) -> None:
     changed = True
     while changed:
         changed = False
@@ -169,6 +149,34 @@ def claude_active(
                 active.add(n.id)
                 changed = True
 
+
+def claude_active(
+    nodes: Iterable[Node], leaf_hint: str | None, *, sidechain_session: bool = False
+) -> ActiveBranchResult:
+    """Active branch of one Claude Code session."""
+    by_id: dict[str, Node] = {}
+    for n in nodes:
+        by_id.setdefault(n.id, n)
+    if not by_id:
+        return ActiveBranchResult(method="claude:empty")
+    ordered = sorted(by_id.values(), key=lambda n: n.order)
+    conv = [n for n in ordered if _is_conv(n, sidechain_session)]
+    children: dict[str, list[Node]] = defaultdict(list)
+    for n in ordered:
+        if n.parent:
+            children[n.parent].append(n)
+    flags: list[str] = []
+    if leaf_hint and leaf_hint in by_id:
+        leaf: Node | None = by_id[leaf_hint]
+        method = "claude:last_prompt"
+    else:
+        leaf = conv[-1] if conv else None
+        method = "claude:last_node"
+    if leaf is None:
+        return ActiveBranchResult(discarded_ids={n.id for n in conv}, method="claude:no_leaf")
+    leaf = _advance_stale_leaf(leaf, children, sidechain_session, flags)
+    active = _walk_ancestors(leaf, by_id, conv, flags)
+    _close_siblings(active, ordered, by_id)
     graph_nodes = {
         n.id for n in ordered if n.raw_type in CONVERSATIONAL or n.raw_type == COMPACT_BOUNDARY
     }

@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -162,7 +163,7 @@ class GeminiCliParser:
             return FORMAT_JSON if head.lstrip().startswith(b"{\n") else FORMAT_JSONL
         return None
 
-    def parse(self, src: SourceFile, cursor: IngestCursor | None) -> Iterator[ParsedBatch]:
+    def parse(self, src: SourceFile, _cursor: IngestCursor | None) -> Iterator[ParsedBatch]:
         replay = _Replay()
         warnings: list[ParseWarning] = []
         if src.format == "json":
@@ -192,7 +193,9 @@ class GeminiCliParser:
             fmt = FORMAT_JSONL
             bytes_read = state.bytes_read
             full = True
-        yield self._batch(src, replay, fmt, new_cursor, full, warnings, bytes_read)
+        yield self._batch(
+            _GeminiBatchSpec(src, replay, fmt, new_cursor, full, warnings, bytes_read)
+        )
 
     @staticmethod
     def _apply(r: _Replay, obj: dict[str, Any] | None, line_no: int) -> None:
@@ -209,25 +212,12 @@ class GeminiCliParser:
         elif "sessionId" in obj and "projectHash" in obj:
             r.meta.update(obj)
 
-    def _batch(
-        self,
-        src: SourceFile,
-        r: _Replay,
-        fmt: str,
-        cursor: IngestCursor,
-        full: bool,
-        warnings: list[ParseWarning],
-        bytes_read: int,
-    ) -> ParsedBatch:
-        meta = r.meta
+    def _build_session(self, src: SourceFile, fmt: str, meta: dict[str, Any]) -> RawSession:
         native = str(meta.get("sessionId") or src.path.stem)
-        parent = None
-        if src.role == "subagent":
-            parent = src.path.parent.name
+        parent = src.path.parent.name if src.role == "subagent" else None
         dirs = meta.get("directories")
         cwd = dirs[0] if isinstance(dirs, list) and dirs and isinstance(dirs[0], str) else None
-        fallback = datetime.fromtimestamp(src.mtime_ns / 1e9, UTC)
-        sess = RawSession(
+        return RawSession(
             native_session_id=native,
             agent=self.agent,
             format_version=fmt,
@@ -241,120 +231,151 @@ class GeminiCliParser:
             if isinstance(meta.get("projectHash"), str)
             else None,
         )
+
+    @staticmethod
+    def _gemini_tool_results(
+        rec: dict[str, Any],
+        mid: str,
+        calls: list[RawToolCall],
+        base: dict[str, Any],
+    ) -> list[RawMessage]:
+        out: list[RawMessage] = []
+        raw_calls = rec.get("toolCalls") or []
+        for i, call in enumerate(calls):
+            if call.result is None:
+                continue
+            tc_raw = raw_calls[i]
+            rbase = {
+                **base,
+                "ts": parse_ts(tc_raw.get("timestamp")) or base["ts"],
+                "raw_type": "message/gemini#tool_result",
+            }
+            out.append(
+                RawMessage(
+                    native_id=f"{mid}#{call.call_id or i}",
+                    role=Role.TOOL,
+                    kind=ContentKind.TOOL_RESULT,
+                    text=call.result,
+                    tool_result_for=call.call_id,
+                    parent_native_id=mid,
+                    tool_calls=[
+                        RawToolCall(
+                            name="tool_result",
+                            call_id=call.call_id,
+                            result=call.result,
+                            exit_code=_exit_code(tc_raw),
+                        )
+                    ],
+                    **rbase,
+                )
+            )
+        return out
+
+    def _emit_record(
+        self,
+        mid: str,
+        rec: dict[str, Any],
+        base: dict[str, Any],
+        prev_id: str | None,
+    ) -> list[RawMessage]:
+        t = rec.get("type")
+        text = _parts_text(rec.get("content"))
+        if t == "user":
+            return [
+                RawMessage(
+                    native_id=mid,
+                    role=Role.USER,
+                    kind=ContentKind.TEXT,
+                    text=text,
+                    parent_native_id=prev_id,
+                    **base,
+                )
+            ]
+        if t == "gemini":
+            calls = [
+                RawToolCall(
+                    name=str(tc.get("name", "")),
+                    call_id=opt_str(tc.get("id")),
+                    args=as_dict(tc.get("args")),
+                    result=_result_text(tc.get("result")) if "result" in tc else None,
+                )
+                for tc in rec.get("toolCalls") or []
+                if isinstance(tc, dict)
+            ]
+            kind = (
+                ContentKind.TEXT
+                if text.strip()
+                else (ContentKind.TOOL_CALL if calls else ContentKind.META)
+            )
+            assistant_msg = RawMessage(
+                native_id=mid,
+                role=Role.ASSISTANT,
+                kind=kind,
+                text=text,
+                tool_calls=calls,
+                parent_native_id=prev_id,
+                model=opt_str(rec.get("model")),
+                **base,
+            )
+            return [assistant_msg, *self._gemini_tool_results(rec, mid, calls, base)]
+        return [
+            RawMessage(
+                native_id=mid,
+                role=Role.SYSTEM,
+                kind=ContentKind.META,
+                text=text,
+                parent_native_id=prev_id,
+                **base,
+            )
+        ]
+
+    def _batch(self, spec: _GeminiBatchSpec) -> ParsedBatch:
+        r = spec.replay
+        sess = self._build_session(spec.src, spec.fmt, r.meta)
         msgs: list[RawMessage] = []
         position = {mid: i for i, mid in enumerate(r.order)}
+        fallback = datetime.fromtimestamp(spec.src.mtime_ns / 1e9, UTC)
         prev_id: str | None = None
         for mid, rec in sorted(r.ever.items(), key=lambda kv: r.first_line[kv[0]]):
             active = mid in r.order
             ts = parse_ts(rec.get("timestamp")) or fallback
             order = position.get(mid, len(position) + r.first_line[mid])
-            t = rec.get("type")
             base: dict[str, Any] = {
-                "session_native_id": native,
+                "session_native_id": sess.native_session_id,
                 "ts": ts,
-                "raw_type": f"message/{t}",
+                "raw_type": f"message/{rec.get('type')}",
                 "is_active_branch": active,
                 "source_line": r.first_line[mid],
                 "source_offset": order,
-                "cwd": cwd,
+                "cwd": sess.cwd,
             }
             if sess.started_at is None or ts < sess.started_at:
                 sess.started_at = ts
             if sess.ended_at is None or ts > sess.ended_at:
                 sess.ended_at = ts
-            text = _parts_text(rec.get("content"))
-            if t == "user":
-                msgs.append(
-                    RawMessage(
-                        native_id=mid,
-                        role=Role.USER,
-                        kind=ContentKind.TEXT,
-                        text=text,
-                        parent_native_id=prev_id,
-                        **base,
-                    )
-                )
-            elif t == "gemini":
-                calls = []
-                for tc in rec.get("toolCalls") or []:
-                    if isinstance(tc, dict):
-                        calls.append(
-                            RawToolCall(
-                                name=str(tc.get("name", "")),
-                                call_id=opt_str(tc.get("id")),
-                                args=as_dict(tc.get("args")),
-                                result=_result_text(tc.get("result")) if "result" in tc else None,
-                            )
-                        )
-                kind = (
-                    ContentKind.TEXT
-                    if text.strip()
-                    else (ContentKind.TOOL_CALL if calls else ContentKind.META)
-                )
-                msgs.append(
-                    RawMessage(
-                        native_id=mid,
-                        role=Role.ASSISTANT,
-                        kind=kind,
-                        text=text,
-                        tool_calls=calls,
-                        parent_native_id=prev_id,
-                        model=opt_str(rec.get("model")),
-                        **base,
-                    )
-                )
-                for i, call in enumerate(calls):
-                    if call.result is None:
-                        continue
-                    tc_raw = (rec.get("toolCalls") or [])[i]
-                    tts = parse_ts(tc_raw.get("timestamp")) or ts
-                    rbase = {
-                        **base,
-                        "ts": tts,
-                        "raw_type": "message/gemini#tool_result",
-                        "source_offset": order,
-                    }
-                    msgs.append(
-                        RawMessage(
-                            native_id=f"{mid}#{call.call_id or i}",
-                            role=Role.TOOL,
-                            kind=ContentKind.TOOL_RESULT,
-                            text=call.result,
-                            tool_result_for=call.call_id,
-                            parent_native_id=mid,
-                            tool_calls=[
-                                RawToolCall(
-                                    name="tool_result",
-                                    call_id=call.call_id,
-                                    result=call.result,
-                                    exit_code=_exit_code(tc_raw),
-                                )
-                            ],
-                            **rbase,
-                        )
-                    )
-            else:
-                msgs.append(
-                    RawMessage(
-                        native_id=mid,
-                        role=Role.SYSTEM,
-                        kind=ContentKind.META,
-                        text=text,
-                        parent_native_id=prev_id,
-                        **base,
-                    )
-                )
+            msgs.extend(self._emit_record(mid, rec, base, prev_id))
             if active:
                 prev_id = mid
         return ParsedBatch(
             sessions=[sess],
             messages=msgs,
-            new_cursor=cursor,
-            full_reparse=full,
-            warnings=warnings,
-            bytes_read=bytes_read,
+            new_cursor=spec.cursor,
+            full_reparse=spec.full,
+            warnings=spec.warnings,
+            bytes_read=spec.bytes_read,
             authoritative=True,
         )
+
+
+@dataclass(frozen=True)
+class _GeminiBatchSpec:
+    src: SourceFile
+    replay: _Replay
+    fmt: str
+    cursor: IngestCursor
+    full: bool
+    warnings: list[ParseWarning]
+    bytes_read: int
 
 
 def _exit_code(tc: dict[str, Any]) -> int | None:

@@ -134,6 +134,9 @@ def extract_paths(name: str, args: Any) -> list[str]:
     return list(dict.fromkeys(out))  # dedupe, keep first-seen order
 
 
+MIN_SHELL_WRAPPER_ARGS = 3
+
+
 def extract_command(args: Any) -> str | None:
     d = _as_dict(args)
     for k in _COMMAND_KEYS:
@@ -143,7 +146,11 @@ def extract_command(args: Any) -> str | None:
         if isinstance(v, list) and v and all(isinstance(x, str) for x in v):
             parts: list[str] = list(v)
             # ["bash", "-lc", "<script>"] → the script itself
-            if len(parts) >= 3 and parts[1] in ("-lc", "-c") and parts[0].endswith(("bash", "sh")):
+            if (
+                len(parts) >= MIN_SHELL_WRAPPER_ARGS
+                and parts[1] in ("-lc", "-c")
+                and parts[0].endswith(("bash", "sh"))
+            ):
                 return parts[2].strip()
             return shlex.join(parts)
     return None

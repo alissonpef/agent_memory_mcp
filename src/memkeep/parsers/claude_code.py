@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,7 @@ from memkeep.parsers.base import (
 )
 from memkeep.parsers.discovery import discover_claude
 from memkeep.parsers.jsonl_reader import JsonlLine, read_jsonl
+from memkeep.timeutil import parse_ts
 
 PARSER_VERSION = "1.0.0"
 FORMAT = "claude-jsonl"
@@ -62,18 +64,27 @@ def _text_of(content: Any) -> str:
 
 
 def _ts(obj: dict[str, Any], fallback: datetime) -> datetime:
-    from memkeep.timeutil import parse_ts
-
     return parse_ts(obj.get("timestamp")) or fallback
 
 
-def _exit_code(block: dict[str, Any], text: str, shell: bool) -> int | None:
+@dataclass(frozen=True)
+class _BatchSpec:
+    native: str
+    parent: str | None
+    lines: list[JsonlLine]
+    state: Any
+    fallback: datetime
+    first: bool
+    final: bool
+
+
+def _exit_code(block: dict[str, Any], text: str, is_shell: bool) -> int | None:
     m = _EXIT_RE.match(text)
     if m:
         return int(m.group(1))
     if block.get("is_error"):
         return 1
-    return 0 if shell else None
+    return 0 if is_shell else None
 
 
 class ClaudeCodeParser:
@@ -106,22 +117,23 @@ class ClaudeCodeParser:
         for line in lines:
             pending.append(line)
             if len(pending) >= BATCH_LINES:
-                yield self._batch(src, native, parent, pending, state, fallback, first, final=False)
+                yield self._batch(
+                    _BatchSpec(native, parent, pending, state, fallback, first, False)
+                )
                 pending, first = [], False
-        yield self._batch(src, native, parent, pending, state, fallback, first, final=True)
+        yield self._batch(_BatchSpec(native, parent, pending, state, fallback, first, True))
 
     # ------------------------------------------------------------------------------------
-    def _batch(
-        self,
-        src: SourceFile,
-        native: str,
-        parent: str | None,
-        lines: list[JsonlLine],
-        state: Any,
-        fallback: datetime,
-        first: bool,
-        final: bool,
-    ) -> ParsedBatch:
+    def _batch(self, spec: _BatchSpec) -> ParsedBatch:
+        native, parent, lines, state, fallback, first, final = (
+            spec.native,
+            spec.parent,
+            spec.lines,
+            spec.state,
+            spec.fallback,
+            spec.first,
+            spec.final,
+        )
         sess = RawSession(
             native_session_id=native,
             agent=self.agent,
@@ -243,7 +255,7 @@ class ClaudeCodeParser:
                             name="tool_result",
                             call_id=first.get("tool_use_id"),
                             result=text,
-                            exit_code=_exit_code(first, text, shell=True)
+                            exit_code=_exit_code(first, text, is_shell=True)
                             if isinstance(obj.get("toolUseResult"), dict)
                             and "stdout" in obj["toolUseResult"]
                             else (1 if first.get("is_error") else None),

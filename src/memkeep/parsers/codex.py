@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -19,7 +20,6 @@ from memkeep.parsers.base import (
     BranchControl,
     IngestCursor,
     ParsedBatch,
-    ParseWarning,
     RawMessage,
     RawSession,
     RawToolCall,
@@ -144,11 +144,24 @@ class CodexParser:
             pending.append(ln)
             if len(pending) >= BATCH_LINES:
                 yield self._batch(
-                    src, native, meta, pending, state, ctx, user_from_event, fork_k, first, False
+                    _CodexBatchSpec(
+                        src,
+                        native,
+                        meta,
+                        pending,
+                        state,
+                        ctx,
+                        user_from_event,
+                        fork_k,
+                        first,
+                        False,
+                    )
                 )
                 pending, first = [], False
         yield self._batch(
-            src, native, meta, pending, state, ctx, user_from_event, fork_k, first, True
+            _CodexBatchSpec(
+                src, native, meta, pending, state, ctx, user_from_event, fork_k, first, True
+            )
         )
 
     def _session(self, native: str, meta: dict[str, Any], fork_k: int | None) -> RawSession:
@@ -175,108 +188,130 @@ class CodexParser:
             fork_inherited_before=fork_k,
         )
 
-    def _batch(
+    def _process_line(
         self,
-        src: SourceFile,
-        native: str,
-        meta: dict[str, Any],
-        lines: list[JsonlLine],
-        state: Any,
-        ctx: dict[str, Any],
-        user_from_event: bool,
-        fork_k: int | None,
-        first: bool,
-        final: bool,
-    ) -> ParsedBatch:
-        sess = self._session(native, meta, fork_k)
+        ln: JsonlLine,
+        spec: _CodexBatchSpec,
+        sess: RawSession,
+        fallback: datetime,
+        controls: list[BranchControl],
+    ) -> RawMessage | None:
+        obj = ln.obj
+        if obj is None:
+            return None
+        raw_ordinal = obj.get("ordinal")
+        ordinal: int = raw_ordinal if isinstance(raw_ordinal, int) else ln.line_no - 1
+        nid = f"item-{ordinal}"
+        ts = parse_ts(obj.get("timestamp")) or fallback
+        if sess.ended_at is None or ts > sess.ended_at:
+            sess.ended_at = ts
+        if sess.started_at is None or ts < sess.started_at:
+            sess.started_at = ts
+        typ = obj.get("type")
+        payload = as_dict(obj.get("payload"))
+        ptype = payload.get("type")
+        if typ == "turn_context":
+            if isinstance(payload.get("model"), str):
+                spec.ctx["model"] = payload["model"]
+            if isinstance(payload.get("cwd"), str):
+                spec.ctx["cwd"] = payload["cwd"]
+            return None
+        if typ == "event_msg" and ptype == "thread_rolled_back":
+            n = payload.get("num_turns")
+            controls.append(
+                BranchControl(
+                    kind="rollback_turns", native_id=nid, count=n if isinstance(n, int) else 0
+                )
+            )
+            return None
+        base: dict[str, Any] = {
+            "native_id": nid,
+            "session_native_id": spec.native,
+            "ts": ts,
+            "raw_type": f"{typ}/{ptype}" if ptype else str(typ),
+            "inherited": spec.fork_k is not None and 0 < ordinal < spec.fork_k,
+            "model": spec.ctx["model"],
+            "cwd": spec.ctx["cwd"],
+            "git_branch": sess.git_branch,
+            "source_line": ln.line_no,
+            "source_offset": ordinal,
+        }
+        return self._item(typ, ptype, payload, base, spec.user_from_event)
+
+    def _batch(self, spec: _CodexBatchSpec) -> ParsedBatch:
+        sess = self._session(spec.native, spec.meta, spec.fork_k)
         msgs: list[RawMessage] = []
         controls: list[BranchControl] = []
-        warnings: list[ParseWarning] = []
-        fallback = datetime.fromtimestamp(src.mtime_ns / 1e9, UTC)
-        for ln in lines:
-            obj = ln.obj
-            if obj is None:
-                continue
-            raw_ordinal = obj.get("ordinal")
-            ordinal: int = raw_ordinal if isinstance(raw_ordinal, int) else ln.line_no - 1
-            nid = f"item-{ordinal}"
-            ts = parse_ts(obj.get("timestamp")) or fallback
-            if sess.ended_at is None or ts > sess.ended_at:
-                sess.ended_at = ts
-            if sess.started_at is None or ts < sess.started_at:
-                sess.started_at = ts
-            typ = obj.get("type")
-            payload = as_dict(obj.get("payload"))
-            ptype = payload.get("type")
-            if typ == "turn_context":
-                if isinstance(payload.get("model"), str):
-                    ctx["model"] = payload["model"]
-                if isinstance(payload.get("cwd"), str):
-                    ctx["cwd"] = payload["cwd"]
-                continue
-            if typ == "event_msg" and ptype == "thread_rolled_back":
-                n = payload.get("num_turns")
-                controls.append(
-                    BranchControl(
-                        kind="rollback_turns", native_id=nid, count=n if isinstance(n, int) else 0
-                    )
-                )
-                continue
-            base: dict[str, Any] = {
-                "native_id": nid,
-                "session_native_id": native,
-                "ts": ts,
-                "raw_type": f"{typ}/{ptype}" if ptype else str(typ),
-                "inherited": fork_k is not None and 0 < ordinal < fork_k,
-                "model": ctx["model"],
-                "cwd": ctx["cwd"],
-                "git_branch": sess.git_branch,
-                "source_line": ln.line_no,
-                "source_offset": ordinal,
-            }
-            msg = self._item(typ, ptype, payload, base, user_from_event)
+        fallback = datetime.fromtimestamp(spec.src.mtime_ns / 1e9, UTC)
+        for ln in spec.lines:
+            msg = self._process_line(ln, spec, sess, fallback, controls)
             if msg is not None:
                 msgs.append(msg)
+        state = spec.state
         cursor = (
             state.new_cursor.model_copy(update={"parser_version": PARSER_VERSION})
-            if final
+            if spec.final
             else None
         )
-        if final:
-            warnings += state.warnings
+        warnings = list(state.warnings) if spec.final else []
         return ParsedBatch(
             sessions=[sess],
             messages=msgs,
             new_cursor=cursor or IngestCursor(parser_version=PARSER_VERSION),
-            full_reparse=state.full_reparse and first,
+            full_reparse=state.full_reparse and spec.first,
             controls=controls,
             warnings=warnings,
-            bytes_read=state.bytes_read if final else 0,
-            final=final,
+            bytes_read=state.bytes_read if spec.final else 0,
+            final=spec.final,
         )
+
+    @staticmethod
+    def _tool_call_item(ptype: Any, p: dict[str, Any], base: dict[str, Any]) -> RawMessage:
+        raw_args: Any = p.get("arguments") if ptype == "function_call" else p.get("input")
+        if ptype == "local_shell_call":
+            raw_args = p.get("action")
+        args: dict[str, Any]
+        if isinstance(raw_args, str):
+            try:
+                parsed = json.loads(raw_args)
+                args = parsed if isinstance(parsed, dict) else {"input": raw_args}
+            except ValueError:
+                args = {"input": raw_args}
+        else:
+            args = raw_args if isinstance(raw_args, dict) else {}
+        name = str(p.get("name") or ("local_shell" if ptype == "local_shell_call" else ""))
+        call = RawToolCall(name=name, call_id=p.get("call_id"), args=args)
+        return RawMessage(
+            role=Role.ASSISTANT, kind=ContentKind.TOOL_CALL, text="", tool_calls=[call], **base
+        )
+
+    @staticmethod
+    def _message_item(
+        p: dict[str, Any], base: dict[str, Any], user_from_event: bool
+    ) -> RawMessage | None:
+        role = p.get("role")
+        text = _content_text(p.get("content"))
+        if role == "user":
+            if user_from_event:
+                return None
+            kind = (
+                ContentKind.META
+                if text.lstrip().startswith(_INJECTED_PREFIXES)
+                else ContentKind.TEXT
+            )
+            return RawMessage(role=Role.USER, kind=kind, text=text, **base)
+        if role == "assistant":
+            return RawMessage(role=Role.ASSISTANT, kind=ContentKind.TEXT, text=text, **base)
+        return RawMessage(role=Role.SYSTEM, kind=ContentKind.META, text=text, **base)
 
     @staticmethod
     def _item(
         typ: Any, ptype: Any, p: dict[str, Any], base: dict[str, Any], user_from_event: bool
     ) -> RawMessage | None:
+        out: RawMessage | None = None
         if typ == "response_item" and ptype == "message":
-            role = p.get("role")
-            text = _content_text(p.get("content"))
-            if role == "user":
-                if user_from_event:
-                    return None
-                kind = (
-                    ContentKind.META
-                    if text.lstrip().startswith(_INJECTED_PREFIXES)
-                    else ContentKind.TEXT
-                )
-                return RawMessage(role=Role.USER, kind=kind, text=text, **base)
-            if role == "assistant":
-                return RawMessage(role=Role.ASSISTANT, kind=ContentKind.TEXT, text=text, **base)
-            return RawMessage(role=Role.SYSTEM, kind=ContentKind.META, text=text, **base)
-        if typ == "event_msg" and ptype == "user_message":
-            if not user_from_event:
-                return None
+            return CodexParser._message_item(p, base, user_from_event)
+        if typ == "event_msg" and ptype == "user_message" and user_from_event:
             text = as_str(p.get("message"))
             kind = (
                 ContentKind.META
@@ -284,37 +319,17 @@ class CodexParser:
                 else ContentKind.TEXT
             )
             return RawMessage(role=Role.USER, kind=kind, text=text, **base)
-        if typ == "response_item" and ptype == "reasoning":
-            summary = p.get("summary")
-            text = _content_text(summary) if isinstance(summary, list) else ""
-            return RawMessage(role=Role.ASSISTANT, kind=ContentKind.THINKING, text=text, **base)
         if typ == "response_item" and ptype in (
             "function_call",
             "custom_tool_call",
             "local_shell_call",
         ):
-            raw_args: Any = p.get("arguments") if ptype == "function_call" else p.get("input")
-            if ptype == "local_shell_call":
-                raw_args = p.get("action")
-            args: dict[str, Any]
-            if isinstance(raw_args, str):
-                try:
-                    parsed = json.loads(raw_args)
-                    args = parsed if isinstance(parsed, dict) else {"input": raw_args}
-                except ValueError:
-                    args = {"input": raw_args}
-            else:
-                args = raw_args if isinstance(raw_args, dict) else {}
-            name = str(p.get("name") or ("local_shell" if ptype == "local_shell_call" else ""))
-            call = RawToolCall(name=name, call_id=p.get("call_id"), args=args)
-            return RawMessage(
-                role=Role.ASSISTANT, kind=ContentKind.TOOL_CALL, text="", tool_calls=[call], **base
-            )
+            return CodexParser._tool_call_item(ptype, p, base)
         if typ == "response_item" and ptype in ("function_call_output", "custom_tool_call_output"):
             text, code = _output(p)
             call_id = opt_str(p.get("call_id"))
             call = RawToolCall(name="tool_result", call_id=call_id, result=text, exit_code=code)
-            return RawMessage(
+            out = RawMessage(
                 role=Role.TOOL,
                 kind=ContentKind.TOOL_RESULT,
                 text=text,
@@ -322,7 +337,26 @@ class CodexParser:
                 tool_calls=[call],
                 **base,
             )
-        if typ == "compacted":
-            text = as_str(p.get("message"))
-            return RawMessage(role=Role.SYSTEM, kind=ContentKind.SUMMARY, text=text, **base)
-        return None
+        elif typ == "response_item" and ptype == "reasoning":
+            summary = p.get("summary")
+            text = _content_text(summary) if isinstance(summary, list) else ""
+            out = RawMessage(role=Role.ASSISTANT, kind=ContentKind.THINKING, text=text, **base)
+        elif typ == "compacted":
+            out = RawMessage(
+                role=Role.SYSTEM, kind=ContentKind.SUMMARY, text=as_str(p.get("message")), **base
+            )
+        return out
+
+
+@dataclass(frozen=True)
+class _CodexBatchSpec:
+    src: SourceFile
+    native: str
+    meta: dict[str, Any]
+    lines: list[JsonlLine]
+    state: Any
+    ctx: dict[str, Any]
+    user_from_event: bool
+    fork_k: int | None
+    first: bool
+    final: bool

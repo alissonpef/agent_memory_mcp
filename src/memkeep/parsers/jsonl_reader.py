@@ -142,33 +142,34 @@ def read_jsonl(
     return state, _iterate(fh, state)
 
 
+def _emit_chunk(
+    complete: bytes, line_no: int, line_start: int, st: JsonlRead
+) -> tuple[list[JsonlLine], int, int]:
+    out: list[JsonlLine] = []
+    for raw in complete.split(b"\n")[:-1]:
+        line_no += 1
+        this_offset = line_start
+        line_start += len(raw) + 1
+        st._consumed = line_start - st.start_offset
+        st._lines = line_no - st._base_lines
+        stripped = raw.strip()
+        if stripped:
+            out.append(JsonlLine(line_no, this_offset, _decode(stripped, line_no, this_offset, st)))
+    return out, line_no, line_start
+
+
 def _iterate(fh: IO[bytes], st: JsonlRead) -> Iterator[JsonlLine]:
     try:
         fh.seek(st.start_offset)
-        line_no = st._base_lines
-        buf = b""
-        buf_start = st.start_offset
-        while True:
-            block = fh.read(BLOCK_BYTES)
-            if not block:
-                break
+        line_no, buf, buf_start = st._base_lines, b"", st.start_offset
+        while block := fh.read(BLOCK_BYTES):
             buf += block
             last_nl = buf.rfind(b"\n")
             if last_nl < 0:
                 continue
             complete, buf = buf[: last_nl + 1], buf[last_nl + 1 :]
-            line_start = buf_start
-            for raw in complete.split(b"\n")[:-1]:
-                line_no += 1
-                this_offset = line_start
-                line_start += len(raw) + 1
-                st._consumed = line_start - st.start_offset
-                st._lines = line_no - st._base_lines
-                stripped = raw.strip()
-                if not stripped:
-                    continue
-                yield JsonlLine(line_no, this_offset, _decode(stripped, line_no, this_offset, st))
-            buf_start = line_start
+            items, line_no, buf_start = _emit_chunk(complete, line_no, buf_start, st)
+            yield from items
         end = st.start_offset + st._consumed
         head, tail = fingerprints(fh, end)
         st._cursor = IngestCursor(

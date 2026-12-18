@@ -135,7 +135,117 @@ class AntigravityParser:
             return FORMAT
         return None
 
-    def parse(self, src: SourceFile, cursor: IngestCursor | None) -> Iterator[ParsedBatch]:
+    @staticmethod
+    def _planner_message(
+        rec: dict[str, Any],
+        mid: str,
+        text: str,
+        base: dict[str, Any],
+        pending: deque[tuple[str, RawToolCall]],
+    ) -> RawMessage:
+        calls = []
+        for k, tc in enumerate(rec.get("tool_calls") or []):
+            tcd = as_dict(tc)
+            if not tcd:
+                continue
+            call = RawToolCall(
+                name=as_str(tcd.get("name")),
+                call_id=f"{mid}#{k}",
+                args=as_dict(tcd.get("args")),
+            )
+            calls.append(call)
+            pending.append((mid, call))
+        thinking = as_str(rec.get("thinking"))
+        if text.strip():
+            kind = ContentKind.TEXT
+        elif calls:
+            kind, text = ContentKind.TOOL_CALL, ""
+        elif thinking.strip():
+            kind, text = ContentKind.THINKING, thinking
+        else:
+            kind = ContentKind.META
+        return RawMessage(
+            role=Role.ASSISTANT,
+            kind=kind,
+            text=text,
+            tool_calls=calls,
+            model=opt_str(rec.get("model")),
+            **base,
+        )
+
+    @staticmethod
+    def _tool_result_message(
+        rec: dict[str, Any],
+        text: str,
+        base: dict[str, Any],
+        pending: deque[tuple[str, RawToolCall]],
+    ) -> RawMessage:
+        call_mid, call = pending.popleft()
+        exit_code = rec.get("exit_code")
+        exit_code = exit_code if isinstance(exit_code, int) else None
+        if exit_code is None and isinstance(rec.get("error"), (str, dict)):
+            exit_code = 1
+        call.result = text
+        call.exit_code = exit_code
+        base["parent_native_id"] = call_mid
+        return RawMessage(
+            role=Role.TOOL,
+            kind=ContentKind.TOOL_RESULT,
+            text=text,
+            tool_result_for=call.call_id,
+            tool_calls=[
+                RawToolCall(
+                    name="tool_result", call_id=call.call_id, result=text, exit_code=exit_code
+                )
+            ],
+            **base,
+        )
+
+    def _parse_step(
+        self,
+        ln: Any,
+        ctx: tuple[str, RawSession, datetime, deque[tuple[str, RawToolCall]], str | None],
+        warnings: list[ParseWarning],
+    ) -> tuple[RawMessage | None, str | None]:
+        native, sess, fallback, pending, prev_id = ctx
+        rec = ln.obj
+        if rec is None:
+            return None, prev_id
+        step = rec.get("step_index")
+        if not isinstance(step, int):
+            warnings.append(ParseWarning(line=ln.line_no, code="no_step_index"))
+            return None, prev_id
+        t = as_str(rec.get("type"))
+        ts = parse_ts(rec.get("created_at")) or fallback
+        if sess.started_at is None or ts < sess.started_at:
+            sess.started_at = ts
+        if sess.ended_at is None or ts > sess.ended_at:
+            sess.ended_at = ts
+        mid = f"step-{step}"
+        base: dict[str, Any] = {
+            "native_id": mid,
+            "session_native_id": native,
+            "ts": ts,
+            "raw_type": t or "<untyped>",
+            "parent_native_id": prev_id,
+            "source_line": ln.line_no,
+            "source_offset": ln.offset,
+            "cwd": sess.cwd,
+        }
+        text = as_str(rec.get("content"))
+        if t == "USER_INPUT":
+            pending.clear()
+            return RawMessage(role=Role.USER, kind=ContentKind.TEXT, text=text, **base), mid
+        if t == "PLANNER_RESPONSE":
+            pending.clear()
+            return self._planner_message(rec, mid, text, base, pending), mid
+        if t == "GENERIC" and pending:
+            return self._tool_result_message(rec, text, base, pending), mid
+        if t not in META_TYPES and t not in ("GENERIC", "ERROR_MESSAGE"):
+            warnings.append(ParseWarning(line=ln.line_no, code="unknown_type", detail=t))
+        return RawMessage(role=Role.SYSTEM, kind=ContentKind.META, text=text, **base), mid
+
+    def parse(self, src: SourceFile, _cursor: IngestCursor | None) -> Iterator[ParsedBatch]:
         state, lines = read_jsonl(src.path, None)  # always from byte 0 (see module docstring)
         native = src.path.parents[2].name
         summary = read_summary(summaries_db_for(src.path), native)
@@ -156,97 +266,11 @@ class AntigravityParser:
         pending: deque[tuple[str, RawToolCall]] = deque()
         prev_id: str | None = None
         for ln in lines:
-            rec = ln.obj
-            if rec is None:
-                continue
-            step = rec.get("step_index")
-            if not isinstance(step, int):
-                warnings.append(ParseWarning(line=ln.line_no, code="no_step_index"))
-                continue
-            t = as_str(rec.get("type"))
-            ts = parse_ts(rec.get("created_at")) or fallback
-            if sess.started_at is None or ts < sess.started_at:
-                sess.started_at = ts
-            if sess.ended_at is None or ts > sess.ended_at:
-                sess.ended_at = ts
-            mid = f"step-{step}"
-            base: dict[str, Any] = {
-                "native_id": mid,
-                "session_native_id": native,
-                "ts": ts,
-                "raw_type": t or "<untyped>",
-                "parent_native_id": prev_id,
-                "source_line": ln.line_no,
-                "source_offset": ln.offset,
-                "cwd": sess.cwd,
-            }
-            text = as_str(rec.get("content"))
-            if t == "USER_INPUT":
-                pending.clear()
-                msg = RawMessage(role=Role.USER, kind=ContentKind.TEXT, text=text, **base)
-            elif t == "PLANNER_RESPONSE":
-                pending.clear()
-                calls = []
-                for k, tc in enumerate(rec.get("tool_calls") or []):
-                    tcd = as_dict(tc)
-                    if not tcd:
-                        continue
-                    call = RawToolCall(
-                        name=as_str(tcd.get("name")),
-                        call_id=f"{mid}#{k}",
-                        args=as_dict(tcd.get("args")),
-                    )
-                    calls.append(call)
-                    pending.append((mid, call))
-                thinking = as_str(rec.get("thinking"))
-                if text.strip():
-                    kind = ContentKind.TEXT
-                elif calls:
-                    kind, text = ContentKind.TOOL_CALL, ""
-                elif thinking.strip():
-                    kind, text = ContentKind.THINKING, thinking
-                else:
-                    kind = ContentKind.META
-                msg = RawMessage(
-                    role=Role.ASSISTANT,
-                    kind=kind,
-                    text=text,
-                    tool_calls=calls,
-                    model=opt_str(rec.get("model")),
-                    **base,
-                )
-            elif t == "GENERIC" and pending:
-                call_mid, call = pending.popleft()
-                exit_code = rec.get("exit_code")
-                exit_code = exit_code if isinstance(exit_code, int) else None
-                if exit_code is None and isinstance(rec.get("error"), (str, dict)):
-                    exit_code = 1
-                call.result = text
-                call.exit_code = exit_code
-                base["parent_native_id"] = call_mid
-                msg = RawMessage(
-                    role=Role.TOOL,
-                    kind=ContentKind.TOOL_RESULT,
-                    text=text,
-                    tool_result_for=call.call_id,
-                    tool_calls=[
-                        RawToolCall(
-                            name="tool_result",
-                            call_id=call.call_id,
-                            result=text,
-                            exit_code=exit_code,
-                        )
-                    ],
-                    **base,
-                )
-            else:
-                # GENERIC without a pending call, ERROR_MESSAGE, EPHEMERAL/SYSTEM/CHECKPOINT and
-                # unknown types are kept as META (stored, never indexed)
-                if t not in META_TYPES and t not in ("GENERIC", "ERROR_MESSAGE"):
-                    warnings.append(ParseWarning(line=ln.line_no, code="unknown_type", detail=t))
-                msg = RawMessage(role=Role.SYSTEM, kind=ContentKind.META, text=text, **base)
-            msgs.append(msg)
-            prev_id = mid
+            msg, prev_id = self._parse_step(
+                ln, (native, sess, fallback, pending, prev_id), warnings
+            )
+            if msg is not None:
+                msgs.append(msg)
         if (
             summary
             and summary.last_modified
@@ -258,7 +282,7 @@ class AntigravityParser:
             messages=msgs,
             new_cursor=state.new_cursor.model_copy(update={"parser_version": PARSER_VERSION}),
             full_reparse=True,
-            warnings=[*state.warnings, *warnings],  # the reader's own fill in while iterating
+            warnings=[*state.warnings, *warnings],
             bytes_read=state.bytes_read,
             authoritative=True,
         )
