@@ -32,6 +32,9 @@ class EntropyHit:
     end: int
 
 
+MIN_SCAN_LINE_LEN = 12
+
+
 class EntropyDetector:
     """Wraps detect-secrets' ``analyze_line`` API (verified on detect-secrets 1.5)."""
 
@@ -46,7 +49,7 @@ class EntropyDetector:
         offset = 0
         for line in text.splitlines(keepends=True):
             stripped = line.rstrip("\r\n")
-            if len(stripped) >= 12 and self._worth_scanning(stripped):
+            if len(stripped) >= MIN_SCAN_LINE_LEN and self._worth_scanning(stripped):
                 yield from self._scan_line(stripped, offset)
             offset += len(line)
 
@@ -77,7 +80,7 @@ class EntropyDetector:
                 continue
             try:
                 found = plugin.analyze_line(filename="memkeep.txt", line=subject, line_number=1)
-            except Exception:  # detect-secrets must never break ingestion
+            except Exception:  # noqa: BLE001  # detect-secrets plugin failure must never abort ingestion
                 log.debug("entropy_plugin_error", extra={"event": "entropy_plugin_error"})
                 continue
             for secret in found:

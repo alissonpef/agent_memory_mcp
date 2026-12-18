@@ -14,11 +14,11 @@ def ollama_slug(model: str) -> str:
 
 class OllamaEmbedder:
     def __init__(
-        self, model: str, *, base_url: str = "http://127.0.0.1:11434", timeout: float = 60
+        self, model: str, *, base_url: str = "http://127.0.0.1:11434", timeout_s: float = 60
     ) -> None:
         self.model = model
         self.model_slug = ollama_slug(model)
-        self._client = httpx.Client(base_url=base_url, timeout=timeout)
+        self._client = httpx.Client(base_url=base_url, timeout=timeout_s)
         self.dim = len(self.embed_query("dimension probe"))
 
     def _embed(self, texts: list[str]) -> list[list[float]]:

@@ -8,6 +8,7 @@ import re
 from itertools import pairwise
 
 DEFAULT_DIM = 384
+MIN_DIM = 8
 _TOKEN_RE = re.compile(r"[\w.-]+", re.UNICODE)
 
 
@@ -33,8 +34,8 @@ class HashEmbedder:
     """
 
     def __init__(self, dim: int = DEFAULT_DIM) -> None:
-        if dim < 8:
-            raise ValueError("dim must be >= 8")
+        if dim < MIN_DIM:
+            raise ValueError(f"dim must be >= {MIN_DIM}")
         self.dim = dim
         self.model_slug = hash_slug(dim)
 

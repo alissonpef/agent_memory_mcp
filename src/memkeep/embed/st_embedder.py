@@ -18,7 +18,7 @@ def model_slug(name: str) -> str:
 
 class SentenceTransformerEmbedder:
     def __init__(self, model: str, *, device: str = "auto", batch_size: int = 32) -> None:
-        from sentence_transformers import SentenceTransformer  # optional extra "ml"
+        from sentence_transformers import SentenceTransformer  # noqa: PLC0415  # optional extra "ml"
 
         self.model_name = model
         self.model_slug = model_slug(model)

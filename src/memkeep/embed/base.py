@@ -5,11 +5,17 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
+from memkeep.embed.fake import HashEmbedder, hash_slug
+from memkeep.embed.ollama_embedder import OllamaEmbedder, ollama_slug
+from memkeep.embed.st_embedder import SentenceTransformerEmbedder, model_slug
+from memkeep.models.guards import RedactedText, require_redacted
+from memkeep.store.db import RowLike
+from memkeep.store.vectors import CHUNKS_PREFIX, DECISIONS_PREFIX, collection_name
+from memkeep.timeutil import epoch_s, parse_ts
+
 if TYPE_CHECKING:
     from memkeep.store.repo import Store
     from memkeep.store.vectors import VectorStore
-
-from memkeep.store.db import RowLike
 
 log = logging.getLogger(__name__)
 
@@ -32,8 +38,6 @@ class Embedder(Protocol):
 
 def chunk_metadata(row: RowLike) -> dict[str, str | int | float | bool]:
     """Chroma metadata of a chunk (PRD 5.10); ``row`` joins ``chunks`` with ``sessions``."""
-    from memkeep.timeutil import epoch_s, parse_ts
-
     ts = parse_ts(row["ts_end"])
     return {
         "session_id": row["session_id"],
@@ -56,9 +60,6 @@ def drain_embed_queue(
     max_batches: int | None = None,
 ) -> int:
     """Embed queued chunks of ``embedder``'s model into ``chunks__{slug}__v1``. Returns count."""
-    from memkeep.models.guards import RedactedText, require_redacted
-    from memkeep.store.vectors import CHUNKS_PREFIX, collection_name
-
     col = collection_name(CHUNKS_PREFIX, embedder.model_slug)
     done = 0
     batches = 0
@@ -80,7 +81,7 @@ def drain_embed_queue(
         ]
         try:
             vecs = embedder.embed_documents([str(t) for t in texts])
-        except Exception:
+        except Exception:  # noqa: BLE001  # retry failed embed batch on next round
             store.db.executemany(
                 "UPDATE embed_queue SET attempts = attempts + 1 WHERE chunk_rowid = ?",
                 [(r["chunk_rowid"],) for r in rows],
@@ -107,8 +108,6 @@ def drain_embed_queue(
 
 
 def decision_metadata(row: RowLike) -> dict[str, str | int | float | bool]:
-    from memkeep.timeutil import epoch_s, parse_ts
-
     ts = parse_ts(row["valid_from"])
     return {
         "repo_id": row["repo_id"],
@@ -123,9 +122,6 @@ def drain_decisions(
     store: Store, vectors: VectorStore, embedder: Embedder, *, batch_size: int = 32
 ) -> int:
     """(Re-)embed decisions whose ``embedded_model`` is NULL (new or status changed)."""
-    from memkeep.models.guards import RedactedText, require_redacted
-    from memkeep.store.vectors import DECISIONS_PREFIX, collection_name
-
     col = collection_name(DECISIONS_PREFIX, embedder.model_slug)
     done = 0
     while True:
@@ -159,15 +155,9 @@ def embedder_slug(provider: str, model: str) -> str:
     """The ``model_slug`` that ``make_embedder(provider, model)`` would have, without loading
     the model (ingestion only needs the slug to queue chunks; D-030)."""
     if provider == "fake":
-        from memkeep.embed.fake import hash_slug
-
         return hash_slug()
     if provider == "ollama":
-        from memkeep.embed.ollama_embedder import ollama_slug
-
         return ollama_slug(model)
-    from memkeep.embed.st_embedder import model_slug
-
     return model_slug(model)
 
 
@@ -180,13 +170,7 @@ def make_embedder(
     ollama_base_url: str = "http://127.0.0.1:11434",
 ) -> Embedder:
     if provider == "fake":
-        from memkeep.embed.fake import HashEmbedder
-
         return HashEmbedder()
     if provider == "ollama":
-        from memkeep.embed.ollama_embedder import OllamaEmbedder
-
         return OllamaEmbedder(model, base_url=ollama_base_url)
-    from memkeep.embed.st_embedder import SentenceTransformerEmbedder
-
     return SentenceTransformerEmbedder(model, device=device, batch_size=batch_size)

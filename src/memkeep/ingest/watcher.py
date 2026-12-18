@@ -80,7 +80,7 @@ class Watcher:
                 batch, self._pending = self._pending, set()
             try:
                 self.on_change(batch)
-            except Exception as exc:  # keep watching whatever happens downstream
+            except Exception as exc:  # noqa: BLE001  # keep watching whatever happens downstream
                 log.warning("watcher callback failed: %s", type(exc).__name__)
 
     def stop(self) -> None:

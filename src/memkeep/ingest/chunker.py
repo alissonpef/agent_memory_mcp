@@ -45,6 +45,10 @@ def _is_code_like(tok: str) -> bool:
     )
 
 
+MIN_IDENT_LEN = 3
+MIN_IDENT_PART_LEN = 2
+
+
 def ident_terms(text: str) -> str:
     """Code identifiers in ``text`` plus their parts: ``getHandoff`` → ``gethandoff get handoff``,
     ``src/memkeep/db.py`` → ``src/memkeep/db.py src memkeep db py``."""
@@ -52,13 +56,13 @@ def ident_terms(text: str) -> str:
     size = 0
     for m in _IDENT_RE.finditer(text):
         tok = m.group(0)
-        if len(tok) < 3 or not _is_code_like(tok):
+        if len(tok) < MIN_IDENT_LEN or not _is_code_like(tok):
             continue
         parts = [tok.lower()]
         for piece in _SPLIT_RE.split(tok):
             parts.extend(p.lower() for p in _CAMEL_RE.findall(piece))
         for p in parts:
-            if len(p) >= 2 and p not in seen:
+            if len(p) >= MIN_IDENT_PART_LEN and p not in seen:
                 seen[p] = None
                 size += len(p) + 1
                 if size >= IDENT_MAX_CHARS:
@@ -171,7 +175,7 @@ def _windows(turn: list[_Unit], max_tokens: int) -> list[tuple[list[_Unit], str 
 
 def chunk_id(session_id: str, first: str, last: str, part: int = 0) -> str:
     key = f"{session_id}{first}{last}" + (f"#{part}" if part else "")
-    return hashlib.sha1(key.encode("utf-8")).hexdigest()[:20]
+    return hashlib.sha1(key.encode("utf-8"), usedforsecurity=False).hexdigest()[:20]
 
 
 def _title(turn: list[_Unit], fallback: str | None) -> str | None:

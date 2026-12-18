@@ -65,18 +65,21 @@ def _global_allow(secret: str, text: str, start: int, precision: str) -> bool:
         return "{{SECRET:" in secret
     if precision == "high":
         return False
-    if _UUID_RE.match(secret):
-        return True
-    if _HEX_RE.match(secret) and len(secret) in (7, 8, 10, 12, 40, 64, 128):
-        return True
-    if _HEX_RE.match(secret) and _GIT_CONTEXT.search(text[max(0, start - 40) : start]):
-        return True
-    if secret.startswith(_IMAGE_B64_PREFIXES) or _INTEGRITY_VALUE.match(secret):
-        return True
     before = text[max(0, start - 30) : start]
-    if "base64," in before or _INTEGRITY_CONTEXT.search(before):
-        return True
-    return secret.startswith(_KNOWN_ID_PREFIXES)
+    is_hex = bool(_HEX_RE.match(secret))
+    hex_allowed = is_hex and (
+        len(secret) in (7, 8, 10, 12, 40, 64, 128)
+        or bool(_GIT_CONTEXT.search(text[max(0, start - 40) : start]))
+    )
+    return (
+        bool(_UUID_RE.match(secret))
+        or hex_allowed
+        or secret.startswith(_IMAGE_B64_PREFIXES)
+        or bool(_INTEGRITY_VALUE.match(secret))
+        or "base64," in before
+        or bool(_INTEGRITY_CONTEXT.search(before))
+        or secret.startswith(_KNOWN_ID_PREFIXES)
+    )
 
 
 def _line_at(text: str, start: int, end: int) -> str:

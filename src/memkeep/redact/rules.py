@@ -52,7 +52,8 @@ def shannon_entropy(data: str) -> float:
 def _compile_rule(raw: dict[str, Any]) -> Rule:
     allowlists = []
     for al in raw.get("allowlists", []) or []:
-        assert isinstance(al, dict)
+        if not isinstance(al, dict):
+            raise TypeError(f"Expected dict allowlist entry, got {type(al).__name__}")
         allowlists.append(
             Allowlist(
                 target=str(al.get("regex_target", "secret")),

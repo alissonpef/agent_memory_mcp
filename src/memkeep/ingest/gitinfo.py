@@ -52,11 +52,14 @@ def sanitize_remote(url: str) -> str:
 
 def repo_id_for_remote(remote: str) -> str:
     key = sanitize_remote(remote).casefold()
-    return "git:" + hashlib.sha1(key.encode("utf-8")).hexdigest()[:16]
+    return "git:" + hashlib.sha1(key.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
 
 
 def repo_id_for_path(root: str) -> str:
-    return "path:" + hashlib.sha1(normalize_path(root).encode("utf-8")).hexdigest()[:16]
+    return (
+        "path:"
+        + hashlib.sha1(normalize_path(root).encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
+    )
 
 
 def repo_name_from_remote(remote: str) -> str:
@@ -126,6 +129,9 @@ def read_head(git_dir: Path) -> tuple[str | None, str | None]:
     return None, head if re.fullmatch(r"[0-9a-f]{40,64}", head) else None
 
 
+REF_FIELD_COUNT = 2
+
+
 def _read_ref(git_dir: Path, ref: str) -> str | None:
     f = git_dir / ref
     try:
@@ -135,7 +141,7 @@ def _read_ref(git_dir: Path, ref: str) -> str | None:
         if packed.is_file():
             for line in packed.read_text(encoding="utf-8", errors="replace").splitlines():
                 parts = line.split()
-                if len(parts) == 2 and parts[1] == ref:
+                if len(parts) == REF_FIELD_COUNT and parts[1] == ref:
                     return parts[0]
     except OSError:
         return None
@@ -202,6 +208,14 @@ class RepoResolution:
     commit: str | None
 
 
+@dataclass(frozen=True)
+class SessionHints:
+    """Optional parser-level git commit and Gemini project-hash hints."""
+
+    commit: str | None = None
+    project_hash: str | None = None
+
+
 class RepoResolver:
     """RF-07: ``repo_id`` from the sanitized ``origin`` remote, else from the normalized root.
 
@@ -253,9 +267,10 @@ class RepoResolver:
         remote: str | None = None,
         branch: str | None = None,
         branch_source: BranchSource = "unknown",
-        commit: str | None = None,
-        project_hash: str | None = None,
+        hints: SessionHints | None = None,
     ) -> RepoResolution:
+        commit = hints.commit if hints else None
+        project_hash = hints.project_hash if hints else None
         if not cwd and project_hash:
             cwd = self.cwd_for_project_hash(project_hash)
         facts = self._git(cwd) if cwd else None
