@@ -1,10 +1,20 @@
+# Version control & CI
 .git/
-.venv/
+.github/
+.pre-commit-config.yaml
+.gitignore
+.gitattributes
+.editorconfig
+
+# Python / uv
 __pycache__/
 *.py[cod]
+.venv/
 *.egg-info/
 build/
 dist/
+
+# Tool caches & coverage
 .ruff_cache/
 .mypy_cache/
 .pytest_cache/
@@ -13,6 +23,8 @@ dist/
 .coverage.*
 htmlcov/
 coverage.xml
+
+# Local environment & runtime outputs
 .env
 .env.*
 data/
@@ -23,10 +35,14 @@ mlruns/
 mlruns.db
 mlartifacts/
 logs/
-.deepeval/
 .local/
 .tmp/
+.deepeval/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
 datasets/
 tests/
 docs/
-.audit/
+scripts/

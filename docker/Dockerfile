@@ -18,7 +18,7 @@ COPY pyproject.toml uv.lock README.md LICENSE NOTICE ./
 COPY configs ./configs
 COPY src ./src
 # Locked, no dev tools. `ml` brings the local embedder; models are mounted/cached, never fetched at run time.
-RUN uv sync --frozen --no-dev --extra ml \
+RUN uv sync --locked --no-dev --extra ml \
  # the locked Linux torch pulls ~4 GB of CUDA libraries; the demo and CPU use need none of them
  && uv pip uninstall --python /app/.venv/bin/python $(uv pip list --python /app/.venv/bin/python | awk '/^nvidia-|^triton/ {print $1}') 2>/dev/null || true \
  && uv pip install --python /app/.venv/bin/python --reinstall torch --index-url https://download.pytorch.org/whl/cpu

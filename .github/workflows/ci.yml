@@ -14,92 +14,34 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # no model downloads and no telemetry in CI
+  # No model downloads and no telemetry in CI
   HF_HUB_OFFLINE: "1"
   TRANSFORMERS_OFFLINE: "1"
   ANONYMIZED_TELEMETRY: "False"
   PYTHONUTF8: "1"
 
 jobs:
-  lint:
+  check:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
           enable-cache: true
-      - run: uv sync --locked --extra dev --extra llm
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-      - run: uv run mypy src/memkeep
+      - run: uv sync --locked --extra llm --extra eval
+      - run: uv run poe check
 
-  test:
-    name: test (${{ matrix.os }})
-    needs: lint
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-        with:
-          python-version: "3.12"
-          enable-cache: true
-      # `ml` (torch) is left out: CI uses the HashEmbedder and the scripted chat model
-      - run: uv sync --locked --extra dev --extra llm --extra eval
-      - name: Pytest (coverage >= 80%)
-        run: uv run pytest -m "not needs_models and not needs_ollama and not needs_gemini" --cov=memkeep --cov-fail-under=80
-
-  eval-smoke:
-    name: eval-smoke (regression gate)
-    needs: lint
+  hooks:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
           enable-cache: true
-      - run: uv sync --locked --extra dev --extra llm --extra eval
-      - name: Smoke eval against the committed baseline
-        run: >
-          uv run memkeep eval all --dataset datasets/synthetic/v1 --profile smoke
-          --embedder fake --baseline eval/baselines/ci_baseline.json
-          --report eval-smoke.json
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: eval-smoke
-          path: eval-smoke.json
-
-  licenses:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-        with:
-          python-version: "3.12"
-          enable-cache: true
-      # served path only: core + llm extras (ml/eval are optional and checked in docs/DECISIONS.md)
-      - run: uv sync --locked --extra dev --extra llm
-      - name: No AGPL/Elastic dependency
-        run: >
-          uv run pip-licenses --fail-on "GNU Affero General Public License v3;GNU Affero General Public License v3 or later (AGPLv3+);Elastic License 2.0"
-
-  build:
-    needs: lint
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-        with:
-          python-version: "3.12"
-          enable-cache: true
-      - run: uv build
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dist
-          path: dist/
+      - run: uvx pre-commit run --all-files

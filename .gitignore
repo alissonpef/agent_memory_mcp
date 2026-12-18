@@ -32,9 +32,9 @@ mlruns/
 mlruns.db
 mlartifacts/
 logs/
-.deepeval/
 .local/
 .tmp/
+.deepeval/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm

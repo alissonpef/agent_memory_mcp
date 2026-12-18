@@ -39,7 +39,7 @@ services:
 
   ollama:
     profiles: ["llm"]
-    image: ollama/ollama:latest
+    image: ollama/ollama:0.40.24
     volumes:
       - ollama-models:/root/.ollama
     ports:
