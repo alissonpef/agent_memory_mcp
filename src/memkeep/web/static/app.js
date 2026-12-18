@@ -4,7 +4,7 @@
     const updateThemeToggle = () => {
       const dark = document.documentElement.dataset.theme === 'dark';
       themeToggle.setAttribute('aria-pressed', String(dark));
-      themeToggle.querySelector('[data-theme-label]').textContent = dark ? 'Tema claro' : 'Tema escuro';
+      themeToggle.querySelector('[data-theme-label]').textContent = dark ? 'Light theme' : 'Dark theme';
     };
     updateThemeToggle();
     themeToggle.hidden = false;
@@ -18,7 +18,7 @@
 
   document.querySelectorAll('time[data-local-time]').forEach((item) => {
     const date = new Date(item.dateTime);
-    if (!Number.isNaN(date.valueOf())) item.textContent = date.toLocaleString('pt-BR');
+    if (!Number.isNaN(date.valueOf())) item.textContent = date.toLocaleString('en-US');
   });
 
   const form = document.querySelector('[data-search-form]');
@@ -51,7 +51,7 @@
     bar.setAttribute('aria-valuenow', String(completed));
     bar.querySelector('span').style.width = (completed * 25) + '%';
     label.textContent = message;
-    count.textContent = completed + ' de 4 etapas concluídas';
+    count.textContent = completed + ' of 4 stages completed';
   };
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -59,7 +59,7 @@
     running = true;
     button.disabled = true;
     setLoading(true);
-    showProgress(0, 'Preparando a busca.');
+    showProgress(0, 'Preparing search.');
     const params = new URLSearchParams(new FormData(form));
     const results = document.getElementById('results');
     results.classList.remove('search-error');
@@ -80,7 +80,7 @@
           const data = JSON.parse(block.slice(6));
           if (data.error) throw new Error('search failed');
           if (data.html !== undefined) {
-            showProgress(4, 'Busca concluída.');
+            showProgress(4, 'Search complete.');
             results.innerHTML = data.html;
             history.pushState(null, '', '/search?' + params);
             finished = true;
@@ -90,7 +90,7 @@
       }
       if (!finished) throw new Error('incomplete response');
     } catch (_) {
-      results.textContent = 'Não foi possível concluir a busca. Confira a conexão com o serviço e tente novamente.';
+      results.textContent = 'Could not complete search. Check the service connection and try again.';
       results.classList.add('search-error');
     } finally {
       running = false;

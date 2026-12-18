@@ -1,26 +1,26 @@
 {% extends "base.html" %}
-{% block title %}Visão geral · Memkeep{% endblock %}
+{% block title %}Overview · Memkeep{% endblock %}
 {% block content %}
-<p class="eyebrow">Seu espaço de trabalho</p>
-<h1>Visão geral</h1>
-<p class="page-intro">Encontre o contexto, as conversas e as decisões dos seus projetos em um só lugar.</p>
-<div class="stats" aria-label="Resumo da memória">
-  <div class="stat"><span>Repositórios</span><strong>{{ repos | length }}</strong></div>
-  <div class="stat"><span>Sessões</span><strong>{{ status.sessions }}</strong></div>
-  <div class="stat"><span>Mensagens</span><strong>{{ status.messages }}</strong></div>
-  <div class="stat"><span>Decisões</span><strong>{{ status.decisions }}</strong></div>
+<p class="eyebrow">Your workspace</p>
+<h1>Overview</h1>
+<p class="page-intro">Find context, conversations, and decisions across your projects in one place.</p>
+<div class="stats" aria-label="Memory summary">
+  <div class="stat"><span>Repositories</span><strong>{{ repos | length }}</strong></div>
+  <div class="stat"><span>Sessions</span><strong>{{ status.sessions }}</strong></div>
+  <div class="stat"><span>Messages</span><strong>{{ status.messages }}</strong></div>
+  <div class="stat"><span>Decisions</span><strong>{{ status.decisions }}</strong></div>
 </div>
-<section class="quick-search" aria-labelledby="busca-titulo">
-  <h2 id="busca-titulo">Encontre contexto</h2>
-  <p class="muted">Busque em conversas e decisões já indexadas.</p>
-  <form action="/search" method="get" data-search-form><input type="hidden" name="repo" value="__all__"><label class="field field-wide">O que você procura?<input name="q" placeholder="Ex.: por que escolhemos este banco?" minlength="2" maxlength="500" required></label><button type="submit">Buscar na memória</button></form>
-  <div class="search-progress" id="search-progress" role="status" aria-live="polite" hidden><div class="progress-track" aria-hidden="true"><span></span></div><p>Buscando na memória… <span>Isso pode levar alguns segundos.</span></p></div>
+<section class="quick-search" aria-labelledby="search-title">
+  <h2 id="search-title">Find context</h2>
+  <p class="muted">Search across indexed conversations and decisions.</p>
+  <form action="/search" method="get" data-search-form><input type="hidden" name="repo" value="__all__"><label class="field field-wide">What are you looking for?<input name="q" placeholder="e.g., why did we choose this database?" minlength="2" maxlength="500" required></label><button type="submit">Search memory</button></form>
+  <div class="search-progress" id="search-progress" role="status" aria-live="polite" hidden><div class="progress-track" aria-hidden="true"><span></span></div><p>Searching memory… <span>This may take a few seconds.</span></p></div>
 </section>
-<section aria-labelledby="repos-titulo">
-  <div class="section-heading"><h2 id="repos-titulo">Seus repositórios</h2><a href="/repos">Gerenciar repositórios</a></div>
-  <div class="table-wrap"><table><thead><tr><th>Repositório</th><th>Sessões</th><th>Decisões</th></tr></thead><tbody>
+<section aria-labelledby="repos-title">
+  <div class="section-heading"><h2 id="repos-title">Your repositories</h2><a href="/repos">Manage repositories</a></div>
+  <div class="table-wrap"><table><thead><tr><th>Repository</th><th>Sessions</th><th>Decisions</th></tr></thead><tbody>
   {% for r in repos %}<tr><td><a href="/sessions?repo={{ r.repo_id | urlencode }}">{{ r.name }}</a></td><td>{{ r.sessions }}</td><td>{{ r.decisions }}</td></tr>
-  {% else %}<tr><td colspan="3">Nenhum repositório indexado ainda. <a href="/status">Ver saúde do índice</a></td></tr>{% endfor %}
+  {% else %}<tr><td colspan="3">No repository indexed yet. <a href="/status">Check index health</a></td></tr>{% endfor %}
   </tbody></table></div>
 </section>
 {% endblock %}

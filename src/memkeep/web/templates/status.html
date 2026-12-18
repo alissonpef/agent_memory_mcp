@@ -1,16 +1,16 @@
 {% extends "base.html" %}
-{% block title %}Saúde do índice · Memkeep{% endblock %}
+{% block title %}Index health · Memkeep{% endblock %}
 {% block content %}
-<p class="eyebrow">GERENCIAR</p>
-<h1>Saúde do índice</h1>
-<p class="page-intro">Acompanhe a leitura dos seus arquivos e o funcionamento dos serviços locais.</p>
+<p class="eyebrow">MANAGE</p>
+<h1>Index health</h1>
+<p class="page-intro">Monitor file ingestion and local service health.</p>
 <div id="live" hx-get="/status/fragment" hx-trigger="every 5s" hx-swap="innerHTML">
   {% include "status_fragment.html" %}
 </div>
 <details class="technical-details">
-  <summary>Detalhes técnicos desta execução</summary>
-  <p class="section-description">Contadores registrados desde a inicialização do serviço. Estes dados não são atualizados automaticamente.</p>
-  <div class="table-wrap"><table>{% for k, v in ops.metrics.items() %}<tr><th scope="row"><code>{{ k }}</code></th><td>{{ v }}</td></tr>{% else %}<tr><td>Nenhuma métrica registrada nesta execução.</td></tr>{% endfor %}</table></div>
-  <p class="muted">Métricas Prometheus disponíveis em <code>/api/metrics</code> mediante autenticação.</p>
+  <summary>Technical details for this run</summary>
+  <p class="section-description">Counters recorded since service startup. These values do not auto-refresh.</p>
+  <div class="table-wrap"><table>{% for k, v in ops.metrics.items() %}<tr><th scope="row"><code>{{ k }}</code></th><td>{{ v }}</td></tr>{% else %}<tr><td>No metrics recorded in this run.</td></tr>{% endfor %}</table></div>
+  <p class="muted">Prometheus metrics are available at <code>/api/metrics</code> with bearer authentication.</p>
 </details>
 {% endblock %}

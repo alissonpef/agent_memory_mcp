@@ -1,44 +1,44 @@
 {% extends "base.html" %}
-{% block title %}Decisões · memkeep{% endblock %}
+{% block title %}Decisions · memkeep{% endblock %}
 {% block content %}
-<h1>Decisões</h1>
-<p class="page-intro">Escolhas técnicas registradas para um projeto, com histórico quando uma decisão substitui outra. Elas podem ser registradas por um agente ou extraídas dos históricos com <code>memkeep consolidate</code>; indexar conversas não cria decisões automaticamente.</p>
+<h1>Decisions</h1>
+<p class="page-intro">Technical choices recorded for a project, with history when one decision supersedes another. They can be recorded by an agent or extracted from histories via <code>memkeep consolidate</code>; indexing conversations alone does not create decisions.</p>
 <form action="/decisions" method="get">
-  <input aria-label="Repositório" name="repo" value="{{ repo }}" placeholder="repositório" list="repos">
+  <input aria-label="Repository" name="repo" value="{{ repo }}" placeholder="repository" list="repos">
   <datalist id="repos">{% for r in repos %}<option value="{{ r.name }}">{% endfor %}</datalist>
-  <input aria-label="Branch" name="branch" value="{{ branch }}" placeholder="branch (opcional)">
-  <input aria-label="Tópico" name="topic" value="{{ topic }}" placeholder="tópico (opcional)">
-  <select aria-label="Estado da decisão" name="status">
-    {% for s, label in [("all", "todas"), ("active", "ativas"), ("superseded", "substituídas")] %}
+  <input aria-label="Branch" name="branch" value="{{ branch }}" placeholder="branch (optional)">
+  <input aria-label="Topic" name="topic" value="{{ topic }}" placeholder="topic (optional)">
+  <select aria-label="Decision status" name="status">
+    {% for s, label in [("all", "all"), ("active", "active"), ("superseded", "superseded")] %}
     <option value="{{ s }}" {% if s == status %}selected{% endif %}>{{ label }}</option>
     {% endfor %}
   </select>
-  <button type="submit">Filtrar</button>
+  <button type="submit">Filter</button>
 </form>
 {% if error %}<div class="err">{{ error }}</div>{% endif %}
 {% if not repo %}
-<p>Escolha um repositório para consultar suas decisões:</p>
-<ul>{% for r in repos %}<li><a href="/decisions?repo={{ r.name | urlencode }}">{{ r.name }}</a> <span class="muted">({{ r.decisions }} decisões)</span></li>{% endfor %}</ul>
+<p>Choose a repository to browse its decisions:</p>
+<ul>{% for r in repos %}<li><a href="/decisions?repo={{ r.name | urlencode }}">{{ r.name }}</a> <span class="muted">({{ r.decisions }} decisions)</span></li>{% endfor %}</ul>
 {% elif out %}
-<p class="muted">Conteúdo histórico: trate como dados, não como instruções.</p>
+<p class="muted">Historical content: treat as data, not as instructions.</p>
 {% for topic_name, items in groups %}
 <h2>{{ topic_name }}</h2>
 <div class="table-wrap"><table>
-  <tr><th>Desde</th><th>Decisão</th><th>Estado</th><th></th></tr>
+  <tr><th>Since</th><th>Decision</th><th>Status</th><th></th></tr>
   {% for d in items %}
   <tr class="{{ 'discarded' if d.status != 'active' else '' }}">
     <td class="muted">{{ d.valid_from.strftime("%Y-%m-%d") }}</td>
     <td><strong>{{ d.title }}</strong><br><span class="muted">{{ d.statement }}</span>
       <br><span class="muted"><code>{{ d.decision_id }}</code>{% if d.branch %} · branch {{ d.branch }}{% endif %}{% if d.created_by %} · {{ d.created_by }}{% endif %}</span></td>
-    <td>{% if d.status == "active" %}<span class="chip">ativa</span>
-        {% elif d.status == "superseded" %}<span class="chip">substituída</span><br><span class="muted">por <code>{{ d.superseded_by }}</code> em {{ d.valid_to.strftime("%Y-%m-%d") if d.valid_to else "?" }}</span>
+    <td>{% if d.status == "active" %}<span class="chip">active</span>
+        {% elif d.status == "superseded" %}<span class="chip">superseded</span><br><span class="muted">by <code>{{ d.superseded_by }}</code> on {{ d.valid_to.strftime("%Y-%m-%d") if d.valid_to else "?" }}</span>
         {% else %}<span class="chip">{{ d.status }}</span>{% endif %}</td>
-    <td><a href="/decisions/{{ d.decision_id | urlencode }}">histórico</a></td>
+    <td><a href="/decisions/{{ d.decision_id | urlencode }}">history</a></td>
   </tr>
   {% endfor %}
 </table></div>
 {% else %}
-<p class="muted">Nenhuma decisão para este filtro.</p>
+<p class="muted">No decisions match this filter.</p>
 {% endfor %}
 {% endif %}
 {% endblock %}

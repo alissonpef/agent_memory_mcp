@@ -149,4 +149,3 @@ input,select,button{min-height:46px}
 @media (max-width: 620px) {
   .schedule-fields { grid-template-columns: minmax(0, 1fr); }
 }
-

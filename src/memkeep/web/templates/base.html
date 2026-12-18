@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,24 +10,24 @@
   <script src="/static/app.js?v=6" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+  <a class="skip-link" href="#content">Skip to content</a>
   <div class="app-shell">
     <header class="sidebar">
-      <a class="brand" href="/" aria-label="Memkeep, início"><span class="brand-mark" aria-hidden="true">m<span>.</span></span><span>memkeep<small>Memória de trabalho</small></span></a>
-      <nav aria-label="Navegação principal">
-        <span class="nav-label">EXPLORAR</span>
-        {% for href, label in [('/', 'Visão geral'), ('/search', 'Buscar'), ('/sessions', 'Sessões'), ('/decisions', 'Decisões'), ('/review', 'Revisão')] %}
+      <a class="brand" href="/" aria-label="Memkeep, home"><span class="brand-mark" aria-hidden="true">m<span>.</span></span><span>memkeep<small>Working memory</small></span></a>
+      <nav aria-label="Primary navigation">
+        <span class="nav-label">EXPLORE</span>
+        {% for href, label in [('/', 'Overview'), ('/search', 'Search'), ('/sessions', 'Sessions'), ('/decisions', 'Decisions'), ('/review', 'Review')] %}
         <a href="{{ href }}" {% if request.url.path == href or (href != '/' and request.url.path.startswith(href ~ '/')) %}class="active" aria-current="page"{% endif %}>{{ label }}</a>
         {% endfor %}
-        <span class="nav-label nav-label-secondary">GERENCIAR</span>
-        {% for href, label in [('/schedule', 'Tarefas agendadas'), ('/repos', 'Repositórios'), ('/status', 'Saúde do índice')] %}
+        <span class="nav-label nav-label-secondary">MANAGE</span>
+        {% for href, label in [('/schedule', 'Scheduled tasks'), ('/repos', 'Repositories'), ('/status', 'Index health')] %}
         <a href="{{ href }}" {% if request.url.path == href %}class="active" aria-current="page"{% endif %}>{{ label }}</a>
         {% endfor %}
       </nav>
-      <button class="theme-toggle" type="button" data-theme-toggle hidden aria-pressed="false"><span aria-hidden="true" class="theme-symbol">◐</span><span data-theme-label>Tema escuro</span></button>
-      <div class="sidebar-footer"><span class="local-dot"></span> Espaço local <span class="version">v{{ version }}</span></div>
+      <button class="theme-toggle" type="button" data-theme-toggle hidden aria-pressed="false"><span aria-hidden="true" class="theme-symbol">◐</span><span data-theme-label>Dark theme</span></button>
+      <div class="sidebar-footer"><span class="local-dot"></span> Local workspace <span class="version">v{{ version }}</span></div>
     </header>
-    <main id="conteudo" tabindex="-1"><div class="page-content">{% block content %}{% endblock %}</div></main>
+    <main id="content" tabindex="-1"><div class="page-content">{% block content %}{% endblock %}</div></main>
   </div>
 </body>
 </html>

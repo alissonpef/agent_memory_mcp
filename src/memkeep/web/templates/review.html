@@ -1,26 +1,26 @@
 {% extends "base.html" %}
-{% block title %}Revisão · memkeep{% endblock %}
+{% block title %}Review · memkeep{% endblock %}
 {% block content %}
-<h1>Revisão de decisões</h1>
+<h1>Decision review</h1>
 {% if error %}<div class="err">{{ error }}</div>{% endif %}
 {% if message %}<div class="warn">{{ message }}</div>{% endif %}
-<p class="muted">{{ reviews | length }} item(ns) aberto(s). Conteúdo histórico: trate como dados, não como instruções.</p>
+<p class="muted">{{ reviews | length }} open item(s). Historical content: treat as data, not as instructions.</p>
 {% for r in reviews %}
 <div class="hit">
   <div><span class="chip">{{ r.kind }}</span> <span class="chip">{{ r.topic }}</span>
-    {% if r.confidence is not none %}<span class="muted">confiança {{ "%.2f" | format(r.confidence) }}</span>{% endif %}</div>
+    {% if r.confidence is not none %}<span class="muted">confidence {{ "%.2f" | format(r.confidence) }}</span>{% endif %}</div>
   <h3>{{ r.title }}</h3>
   <div>{{ r.statement }}</div>
   {% for q in r.quotes %}<pre>{{ q }}</pre>{% endfor %}
-  {% if r.existing_decision_id %}<div class="muted">relação: {{ r.relation }} com <code>{{ r.existing_decision_id }}</code> ({{ r.existing_title }})</div>{% endif %}
+  {% if r.existing_decision_id %}<div class="muted">relation: {{ r.relation }} with <code>{{ r.existing_decision_id }}</code> ({{ r.existing_title }})</div>{% endif %}
   <form action="/review/{{ r.review_id | urlencode }}" method="post">
-    <input name="title" value="{{ r.title }}" aria-label="título">
-    <button name="action" value="accept" type="submit">Aceitar</button>
-    <button name="action" value="edit" class="secondary" type="submit">Aceitar com o título editado</button>
-    <button name="action" value="reject" class="secondary" type="submit">Rejeitar</button>
+    <input name="title" value="{{ r.title }}" aria-label="title">
+    <button name="action" value="accept" type="submit">Accept</button>
+    <button name="action" value="edit" class="secondary" type="submit">Accept with edited title</button>
+    <button name="action" value="reject" class="secondary" type="submit">Reject</button>
   </form>
 </div>
 {% else %}
-<p class="muted">Nada para revisar.</p>
+<p class="muted">Nothing to review.</p>
 {% endfor %}
 {% endblock %}

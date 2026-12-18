@@ -1,5 +1,4 @@
-"""REST API ``/api/*`` (PRD 5.8). Same contracts as the MCP tools, so ``HttpBackend`` (the stdio
-shim) can call these routes and get back the very same Pydantic payloads."""
+"""REST API ``/api/*`` (PRD 5.8). Same contracts as the MCP tools."""
 
 from __future__ import annotations
 
@@ -79,11 +78,7 @@ def _query_model[M: BaseModel](model: type[M], request: Request) -> M:
         raise MemkeepToolError("INVALID_ARGUMENT", msg) from None
 
 
-def build_api_router(
-    backend: Any, *, rescan: Callable[[str | None, bool], str] | None = None
-) -> APIRouter:
-    api = APIRouter(prefix="/api")
-
+def _register_core_routes(api: APIRouter, backend: Any) -> None:
     @api.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
@@ -120,6 +115,8 @@ def build_api_router(
         }
         return backend.update_repo(repo_id, **flags)  # type: ignore[no-any-return]
 
+
+def _register_session_routes(api: APIRouter, backend: Any) -> None:
     @api.get("/sessions", response_model=ListSessionsOutput)
     def sessions(request: Request) -> ListSessionsOutput:
         return backend.list_sessions(_query_model(ListSessionsInput, request))  # type: ignore[no-any-return]
@@ -143,6 +140,8 @@ def build_api_router(
     def forget_session(session_id: str) -> dict[str, int]:
         return backend.forget(session_id=session_id)  # type: ignore[no-any-return]
 
+
+def _register_decision_routes(api: APIRouter, backend: Any) -> None:
     @api.get("/decisions", response_model=ListDecisionsOutput)
     def decisions(request: Request) -> ListDecisionsOutput:
         return backend.list_decisions(_query_model(ListDecisionsInput, request))  # type: ignore[no-any-return]
@@ -162,6 +161,11 @@ def build_api_router(
         return backend.consolidate_async(  # type: ignore[no-any-return]
             body.get("repo"), body.get("session_id"), int(limit) if limit else None
         )
+
+
+def _register_review_and_ingest_routes(
+    api: APIRouter, backend: Any, rescan: Callable[[str | None, bool], str] | None
+) -> None:
 
     @api.get("/review", response_model=ListReviewsOutput)
     def reviews(status: str = "open") -> ListReviewsOutput:
@@ -189,4 +193,13 @@ def build_api_router(
         req = req or RescanRequest()
         return {"job_id": rescan(req.agent, req.full)}
 
+
+def build_api_router(
+    backend: Any, *, rescan: Callable[[str | None, bool], str] | None = None
+) -> APIRouter:
+    api = APIRouter(prefix="/api")
+    _register_core_routes(api, backend)
+    _register_session_routes(api, backend)
+    _register_decision_routes(api, backend)
+    _register_review_and_ingest_routes(api, backend, rescan)
     return api

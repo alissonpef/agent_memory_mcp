@@ -1,23 +1,23 @@
 {% extends "base.html" %}
-{% block title %}Repositórios · memkeep{% endblock %}
+{% block title %}Repositories · memkeep{% endblock %}
 {% block content %}
-<h1>Repositórios</h1>
+<h1>Repositories</h1>
 {% if error %}<div class="err">{{ error }}</div>{% endif %}
-<p class="muted">Provedor de LLM configurado: <code>{{ provider }}</code>. A nuvem (Gemini) só é usada com <code>llm.provider = gemini</code> <strong>e</strong> o repositório não confidencial <strong>e</strong> com permissão de nuvem; nesse caso só trechos redigidos saem da máquina.</p>
+<p class="muted">Configured LLM provider: <code>{{ provider }}</code>. Cloud (Gemini) is only used when <code>llm.provider = gemini</code> <strong>and</strong> the repository is non-confidential <strong>and</strong> cloud access is enabled; only redacted excerpts leave the machine.</p>
 <div class="table-wrap"><table>
-  <tr><th>Repositório</th><th>Sessões</th><th>Decisões</th><th>Confidencial</th><th>Permite nuvem</th><th></th></tr>
+  <tr><th>Repository</th><th>Sessions</th><th>Decisions</th><th>Confidential</th><th>Cloud allowed</th><th></th></tr>
   {% for r in repos %}
   <tr>
     <td><a href="/decisions?repo={{ r.name | urlencode }}">{{ r.name }}</a><br><span class="muted"><code>{{ r.repo_id }}</code></span></td>
     <td>{{ r.sessions }}</td><td>{{ r.decisions }}</td>
-    <td>{{ "sim" if r.is_confidential else "não" }}</td><td>{{ "sim" if r.allow_cloud_llm else "não" }}</td>
+    <td>{{ "yes" if r.is_confidential else "no" }}</td><td>{{ "yes" if r.allow_cloud_llm else "no" }}</td>
     <td>
       <form action="/repos" method="post">
         <input type="hidden" name="repo_id" value="{{ r.repo_id }}">
-        {% if r.is_confidential %}<button name="mode" value="open" type="submit">Marcar como não confidencial</button>
-        {% elif r.allow_cloud_llm %}<button name="mode" value="local" type="submit">Revogar nuvem</button>
-        {% else %}<button name="mode" value="cloud" type="submit">Permitir nuvem</button>
-             <button name="mode" value="confidential" type="submit">Marcar como confidencial</button>{% endif %}
+        {% if r.is_confidential %}<button name="mode" value="open" type="submit">Mark as non-confidential</button>
+        {% elif r.allow_cloud_llm %}<button name="mode" value="local" type="submit">Revoke cloud</button>
+        {% else %}<button name="mode" value="cloud" type="submit">Allow cloud</button>
+             <button name="mode" value="confidential" type="submit">Mark as confidential</button>{% endif %}
       </form>
     </td>
   </tr>

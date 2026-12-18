@@ -18,7 +18,7 @@ from pathlib import Path
 
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-TOKEN_FILE = "token"
+TOKEN_FILE = "token"  # noqa: S105  # filename on disk, not a secret
 COOKIE_NAME = "memkeep_session"
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 PUBLIC_PATHS = ("/api/health", "/login", "/static/")

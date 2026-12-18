@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from memkeep import __version__
+from memkeep.logging_setup import safe_frames
 from memkeep.mcp_server.server_http import build_http_mcp
 from memkeep.models.tools import MemkeepToolError
 from memkeep.web.routes_api import build_api_router, error_response
@@ -22,14 +23,6 @@ from memkeep.web.routes_ui import build_ui_router
 from memkeep.web.security import SecurityMiddleware
 
 log = logging.getLogger(__name__)
-
-
-def safe_frames(exc: BaseException, limit: int = 12) -> str:
-    """Where it failed, without the exception message (which may quote transcript text)."""
-    import traceback
-
-    frames = traceback.extract_tb(exc.__traceback__)[-limit:]
-    return " <- ".join(f"{Path(f.filename).name}:{f.lineno}:{f.name}" for f in reversed(frames))
 
 
 class ErrorShield:
@@ -54,8 +47,9 @@ class ErrorShield:
 
         try:
             await self.app(scope, receive, tracking_send)
-        except Exception as exc:
-            log.error("internal error %s at %s", type(exc).__name__, safe_frames(exc))
+        except Exception as exc:  # noqa: BLE001  # catch-all boundary prevents transcript leakage in 500s
+            # Omit traceback/message so transcript snippets never reach logs (D-028).
+            log.error("internal error %s at %s", type(exc).__name__, safe_frames(exc))  # noqa: TRY400
             if not started:
                 body = JSONResponse(
                     {"code": "INTERNAL", "message": type(exc).__name__, "candidates": []}, 500
