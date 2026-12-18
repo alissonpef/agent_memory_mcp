@@ -24,7 +24,11 @@ from typing import Any, TypeVar
 import httpx
 from pydantic import BaseModel
 
+from memkeep.backend import LocalBackend
 from memkeep.config import Settings
+from memkeep.daemon import DB_FILE, build_services, read_state
+from memkeep.logging_setup import configure_logging
+from memkeep.mcp_server.tools import build_server
 from memkeep.models.decisions_api import (
     ConsolidateOutput,
     DecisionHistoryInput,
@@ -46,6 +50,7 @@ from memkeep.models.tools import (
     SessionContextInput,
     SessionContextOutput,
 )
+from memkeep.web.security import read_token
 
 log = logging.getLogger(__name__)
 
@@ -54,11 +59,13 @@ M = TypeVar("M", bound=BaseModel)
 
 
 def daemon_url(settings: Settings) -> str:
-    from memkeep.daemon import read_state
-
     state = read_state(settings.resolved_data_dir) or {}
     port = int(state.get("port") or settings.server.port)
     return f"http://127.0.0.1:{port}"
+
+
+HTTP_OK = 200
+HTTP_BAD_REQUEST = 400
 
 
 class HttpBackend:
@@ -70,22 +77,22 @@ class HttpBackend:
         token: str | None,
         *,
         cwd: str | None = None,
-        timeout: float = 60.0,
+        timeout_s: float = 60.0,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         headers = {"authorization": f"Bearer {token}"} if token else {}
         self.client = httpx.Client(
             base_url=base_url,
             headers=headers,
-            timeout=timeout,
+            timeout=timeout_s,
             trust_env=False,
             transport=transport,
         )
         self.cwd = cwd
 
-    def ping(self, timeout: float = 1.0) -> bool:
+    def ping(self, timeout_s: float = 1.0) -> bool:
         try:
-            return self.client.get("/api/health", timeout=timeout).status_code == 200
+            return self.client.get("/api/health", timeout=timeout_s).status_code == HTTP_OK
         except httpx.HTTPError:
             return False
 
@@ -109,7 +116,7 @@ class HttpBackend:
             resp = self.client.request(method, path, **kw)
         except httpx.HTTPError as exc:
             raise ConnectionError(type(exc).__name__) from exc
-        if resp.status_code >= 400:
+        if resp.status_code >= HTTP_BAD_REQUEST:
             try:
                 body = resp.json()
             except ValueError:
@@ -241,9 +248,6 @@ class _Unavailable:
 
 
 def degraded_backend(settings: Settings, cwd: str | None) -> Any:
-    from memkeep.backend import LocalBackend
-    from memkeep.daemon import DB_FILE, build_services
-
     if not (settings.resolved_data_dir / DB_FILE).exists():
         return _Unavailable()
     services = build_services(settings, read_only=True)
@@ -262,7 +266,7 @@ def spawn_daemon(argv: list[str], log_path: Path) -> subprocess.Popen[bytes]:
     }
     cmd = [sys.executable, "-m", "memkeep", *argv]
     if os.name != "nt":
-        return subprocess.Popen(cmd, start_new_session=True, **kwargs)
+        return subprocess.Popen(cmd, start_new_session=True, **kwargs)  # noqa: S603  # fixed sys.executable -m memkeep
     flags = (
         subprocess.CREATE_NEW_PROCESS_GROUP
         | subprocess.DETACHED_PROCESS
@@ -270,17 +274,17 @@ def spawn_daemon(argv: list[str], log_path: Path) -> subprocess.Popen[bytes]:
     )
     try:
         # Leave the client's Job Object (if it allows it) so the daemon outlives this shim.
-        return subprocess.Popen(
+        return subprocess.Popen(  # noqa: S603  # fixed sys.executable -m memkeep
             cmd, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **kwargs
         )
     except OSError:
         # The job forbids breakaway (e.g. KILL_ON_JOB_CLOSE without BREAKAWAY_OK): the daemon then
         # lives as long as the client keeps this shim; the next shim starts it again (D-028).
-        return subprocess.Popen(cmd, creationflags=flags, **kwargs)
+        return subprocess.Popen(cmd, creationflags=flags, **kwargs)  # noqa: S603  # fixed sys.executable -m memkeep
 
 
-def wait_for(probe: Callable[[], bool], timeout: float) -> bool:
-    deadline = time.monotonic() + timeout
+def wait_for(probe: Callable[[], bool], timeout_s: float) -> bool:
+    deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         if probe():
             return True
@@ -291,8 +295,6 @@ def wait_for(probe: Callable[[], bool], timeout: float) -> bool:
 def connect(
     settings: Settings, *, autostart: bool, serve_argv: list[str], cwd: str | None
 ) -> FailoverBackend:
-    from memkeep.web.security import read_token
-
     data_dir = settings.resolved_data_dir
     http = HttpBackend(daemon_url(settings), read_token(data_dir), cwd=cwd)
     up = http.ping()
@@ -310,8 +312,6 @@ def _refresh(http: HttpBackend, settings: Settings) -> bool:
     """Ping the port the daemon announced; once it answers, (re)read its token. The token must
     be read *after* the ping: on Windows a connect to a port that is not listening yet blocks
     for a while, and the daemon may create the token and start listening during that wait."""
-    from memkeep.web.security import read_token
-
     url = daemon_url(settings)
     if str(http.client.base_url).rstrip("/") != url:
         http.client.base_url = httpx.URL(url)
@@ -330,10 +330,7 @@ def run_stdio(
     serve_argv: list[str] | None = None,
     v1: bool = True,
 ) -> None:
-    from memkeep.logging_setup import configure_logging
-    from memkeep.mcp_server.tools import build_server
-
     configure_logging("WARNING", stream=sys.stderr, json_format=settings.log.json_format)
-    cwd = os.getcwd()
+    cwd = str(Path.cwd())
     backend = connect(settings, autostart=autostart, serve_argv=serve_argv or ["serve"], cwd=cwd)
     build_server(backend, v1=v1).run("stdio")
