@@ -5,7 +5,7 @@ one" is what ``memkeep`` is built for. Nothing is versioned: the file is downloa
 Face (``xiaowu0162/longmemeval-cleaned``), its SHA-256 is printed and recorded in
 ``SOURCE.json`` (pass ``--expect-sha256`` to pin it), and the output goes to ``.local/external``.
 
-    uv run python scripts/convert_longmemeval.py --variant oracle --limit 20
+    uv run python -m memkeep.eval.converters.longmemeval --variant oracle --limit 20
     uv run memkeep ingest --homes .local/external/longmemeval/homes --data-dir .local/lme-data
 
 Each question becomes one repo ``lme-<question_id>`` whose sessions are the haystack sessions;
@@ -25,8 +25,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).parent))
-from _claude_writer import det_uuid, sha256_file, write_session
+from huggingface_hub import hf_hub_download
+
+from memkeep.eval.converters.claude_writer import SessionSpec, det_uuid, sha256_file, write_session
 
 REPO_ID = "xiaowu0162/longmemeval-cleaned"
 FILES = {
@@ -79,10 +80,12 @@ def convert(
             session = det_uuid("lme", qid, str(sid_native))
             written = write_session(
                 out,
-                cwd=cwd,
-                session=session,
-                turns=[(t["role"], t["content"]) for t in turns if t.get("content")],
-                start=parse_date(date),
+                SessionSpec(
+                    cwd=cwd,
+                    session=session,
+                    turns=[(t["role"], t["content"]) for t in turns if t.get("content")],
+                    start=parse_date(date),
+                ),
             )
             if sid_native in evidence_sessions:
                 marked = [
@@ -128,13 +131,11 @@ def main(argv: list[str] | None = None) -> int:
 
     src = args.input
     if src is None:
-        from huggingface_hub import hf_hub_download
-
         src = Path(hf_hub_download(REPO_ID, FILES[args.variant], repo_type="dataset"))
     digest = sha256_file(src)
-    print(f"source: {src.name} sha256={digest}")
+    sys.stdout.write(f"source: {src.name} sha256={digest}\n")
     if args.expect_sha256 and args.expect_sha256.lower() != digest:
-        print("error: sha256 differs from --expect-sha256", file=sys.stderr)
+        sys.stderr.write("error: sha256 differs from --expect-sha256\n")
         return 2
     data = json.loads(src.read_text(encoding="utf-8"))
     types = tuple(t.strip() for t in args.types.split(",") if t.strip())
@@ -154,7 +155,7 @@ def main(argv: list[str] | None = None) -> int:
         + "\n",
         encoding="utf-8",
     )
-    print(f"converted {n} questions into {args.out}")
+    sys.stdout.write(f"converted {n} questions into {args.out}\n")
     return 0
 
 

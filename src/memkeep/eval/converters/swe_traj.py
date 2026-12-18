@@ -5,7 +5,7 @@ needle in a haystack, and ingestion throughput. They carry no golden labels. Not
 versioned: one parquet shard is downloaded from Hugging Face, its SHA-256 recorded in
 ``SOURCE.json`` (``--expect-sha256`` pins it) and the output goes to ``.local/external``.
 
-    uv run python scripts/convert_swe_traj.py --limit 2000
+    uv run python -m memkeep.eval.converters.swe_traj --limit 2000
     uv run memkeep eval all --profile full --distractors .local/external/swe-traj/homes
 
 Attribution: the data is nebius/SWE-agent-trajectories, CC BY 4.0
@@ -22,8 +22,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).parent))
-from _claude_writer import det_uuid, sha256_file, write_session
+import pyarrow.parquet as pq
+from huggingface_hub import HfApi, hf_hub_download
+
+from memkeep.eval.converters.claude_writer import SessionSpec, det_uuid, sha256_file, write_session
 
 REPO_ID = "nebius/SWE-agent-trajectories"
 ROLE = {"user": "user", "ai": "assistant", "assistant": "assistant"}
@@ -32,8 +34,8 @@ ATTRIBUTION = """\
 
 Distractor transcripts derived from **nebius/SWE-agent-trajectories**
 (https://huggingface.co/datasets/nebius/SWE-agent-trajectories), licensed CC BY 4.0
-(plus the Llama 3.1 terms for model outputs). Converted by `scripts/convert_swe_traj.py` for local
-evaluation; not redistributed with the repository.
+(plus the Llama 3.1 terms for model outputs). Converted by `memkeep.eval.converters.swe_traj`
+for local evaluation; not redistributed with the repository.
 """
 
 
@@ -48,21 +50,26 @@ def turns_of(trajectory: Any) -> list[tuple[str, str]]:
     return out
 
 
+MIN_TRAJECTORY_TURNS = 2
+
+
 def convert(rows: list[dict[str, Any]], out: Path, limit: int) -> int:
     n = 0
     for i, row in enumerate(rows):
         turns = turns_of(row.get("trajectory"))
-        if len(turns) < 2:
+        if len(turns) < MIN_TRAJECTORY_TURNS:
             continue
         inst = str(row.get("instance_id") or i)
-        repo = inst.split("__")[0].split("-")[0] or "swe"
+        repo = inst.split("__", maxsplit=1)[0].split("-", maxsplit=1)[0] or "swe"
         session = det_uuid("swe", inst, str(row.get("model_name") or ""), str(i))
         write_session(
             out,
-            cwd=f"/swe/{repo}-{i}",
-            session=session,
-            turns=turns,
-            start=datetime(2024, 1, 1, tzinfo=UTC),
+            SessionSpec(
+                cwd=f"/swe/{repo}-{i}",
+                session=session,
+                turns=turns,
+                start=datetime(2024, 1, 1, tzinfo=UTC),
+            ),
         )
         n += 1
         if n >= limit:
@@ -80,25 +87,22 @@ def main(argv: list[str] | None = None) -> int:
 
     src = args.input
     if src is None:
-        from huggingface_hub import HfApi, hf_hub_download
-
         shards = sorted(
             f
             for f in HfApi().list_repo_files(REPO_ID, repo_type="dataset")
             if f.endswith(".parquet")
         )
         if not shards:
-            print("error: no parquet shard found in the dataset repository", file=sys.stderr)
+            sys.stderr.write("error: no parquet shard found in the dataset repository\n")
             return 2
         src = Path(hf_hub_download(REPO_ID, shards[0], repo_type="dataset"))
     digest = sha256_file(src)
-    print(f"source: {src.name} sha256={digest}")
+    sys.stdout.write(f"source: {src.name} sha256={digest}\n")
     if args.expect_sha256 and args.expect_sha256.lower() != digest:
-        print("error: sha256 differs from --expect-sha256", file=sys.stderr)
+        sys.stderr.write("error: sha256 differs from --expect-sha256\n")
         return 2
-    import pyarrow.parquet as pq
-
-    table = pq.ParquetFile(src).read_row_group(0) if pq.ParquetFile(src).num_row_groups else None
+    pf = pq.ParquetFile(src)
+    table = pf.read_row_group(0) if pf.num_row_groups else None
     rows = table.to_pylist() if table is not None else []
     args.out.mkdir(parents=True, exist_ok=True)
     n = convert(rows, args.out, args.limit)
@@ -110,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
         encoding="utf-8",
     )
     (args.out / "ATTRIBUTION.md").write_text(ATTRIBUTION, encoding="utf-8")
-    print(f"converted {n} trajectories into {args.out}")
+    sys.stdout.write(f"converted {n} trajectories into {args.out}\n")
     return 0
 
 

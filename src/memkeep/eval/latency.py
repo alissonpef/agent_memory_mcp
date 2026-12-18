@@ -10,14 +10,26 @@ import json
 import math
 import os
 import statistics
+import sys
 import time
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+import psutil
 
 from memkeep.models.handoff import HandoffInput
 from memkeep.models.search import SearchMemoryInput
 from memkeep.models.tools import MemkeepToolError
+
+_resource: Any = None
+try:
+    import resource as _resource_mod
+
+    _resource = _resource_mod
+except ImportError:
+    pass
 
 
 def percentile(values: list[float], p: float) -> float:
@@ -50,15 +62,22 @@ def _timed(fn: Callable[[], Any]) -> float:
     return (time.perf_counter() - t0) * 1000
 
 
+@dataclass(frozen=True)
+class BenchSearchOptions:
+    """Parameters for ``bench_search`` latency runs."""
+
+    mode: str = "hybrid"
+    rerank: str = "off"
+    repeat: int = 1
+    warmup: int = 3
+
+
 def bench_search(
     backend: Any,
     queries: Iterable[dict[str, Any]],
-    *,
-    mode: str = "hybrid",
-    rerank: str = "off",
-    repeat: int = 1,
-    warmup: int = 3,
+    options: BenchSearchOptions | None = None,
 ) -> dict[str, Any]:
+    opts = options or BenchSearchOptions()
     reqs = []
     for q in queries:
         f = q.get("filters") or {}
@@ -68,18 +87,18 @@ def bench_search(
                     "query": q["query"],
                     "repo": f.get("repo"),
                     "branch": f.get("branch"),
-                    "mode": mode,
-                    "rerank": rerank,
+                    "mode": opts.mode,
+                    "rerank": opts.rerank,
                 }
             )
         )
     errors: dict[str, int] = {}
-    for req in reqs[:warmup]:
+    for req in reqs[: opts.warmup]:
         with contextlib.suppress(MemkeepToolError):
             backend.search(req)
     samples: list[float] = []
     modes: dict[str, int] = {}
-    for _ in range(repeat):
+    for _ in range(opts.repeat):
         for req in reqs:
             try:
                 t0 = time.perf_counter()
@@ -90,9 +109,9 @@ def bench_search(
                 errors[exc.code] = errors.get(exc.code, 0) + 1
     return {
         "queries": len(reqs),
-        "repeat": repeat,
-        "mode": mode,
-        "rerank": rerank,
+        "repeat": opts.repeat,
+        "mode": opts.mode,
+        "rerank": opts.rerank,
         "modes_used": modes,
         "errors": errors,
         **summarize(samples),
@@ -117,30 +136,15 @@ def bench_handoff(
 
 def peak_rss_mb() -> float | None:
     """Peak resident memory of this process (Windows: peak working set; POSIX: ru_maxrss)."""
-    try:
-        import psutil
-
-        info = psutil.Process(os.getpid()).memory_info()
-        peak = getattr(info, "peak_wset", None)
-        if peak:
-            return round(float(peak) / 2**20, 1)
-    except ImportError:
-        pass
-    try:
-        import resource
-        import sys
-
-        getrusage: Any = getattr(resource, "getrusage")  # noqa: B009 - POSIX only
-        rss = float(getrusage(getattr(resource, "RUSAGE_SELF")).ru_maxrss)  # noqa: B009
-        return round(rss / 2**20 if sys.platform == "darwin" else rss / 2**10, 1)
-    except ImportError:
+    info = psutil.Process(os.getpid()).memory_info()
+    peak = getattr(info, "peak_wset", None)
+    if peak:
+        return round(float(peak) / 2**20, 1)
+    if _resource is None:
         return None
+    rss = float(_resource.getrusage(_resource.RUSAGE_SELF).ru_maxrss)
+    return round(rss / 2**20 if sys.platform == "darwin" else rss / 2**10, 1)
 
 
 def rss_mb() -> float | None:
-    try:
-        import psutil
-
-        return round(float(psutil.Process(os.getpid()).memory_info().rss) / 2**20, 1)
-    except ImportError:
-        return None
+    return round(float(psutil.Process(os.getpid()).memory_info().rss) / 2**20, 1)

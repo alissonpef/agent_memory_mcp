@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
@@ -37,6 +38,62 @@ def experiment_names(profile: str) -> tuple[str, ...]:
     return SMOKE if profile == "smoke" else FULL
 
 
+def _reranker(model: str, *, fake_rerank: bool) -> Any:
+    return FakeReranker() if fake_rerank else CrossEncoderReranker(model)
+
+
+@dataclass(frozen=True)
+class _BuilderCtx:
+    corpus: EvalCorpus
+    ctx: R.Context
+    base: Any
+    bge_loader: Callable[[], tuple[EvalCorpus, R.Context]]
+    fake_rerank: bool
+
+
+def _runner_builder(name: str, bctx: _BuilderCtx) -> tuple[R.Runner, R.Runner | None]:
+    superseded = (False, True)
+    ctx, base, corpus = bctx.ctx, bctx.base, bctx.corpus
+    base_old = R.search_runner(ctx, base, flags=superseded)
+    static_runners: dict[str, Callable[[], tuple[R.Runner, R.Runner | None]]] = {
+        "B0": lambda: (R.grep_runner(ctx), None),
+        "B1": lambda: (
+            R.search_runner(ctx, base, mode="lexical"),
+            R.search_runner(ctx, base, mode="lexical", flags=superseded),
+        ),
+        "B1b": lambda: (R.bm25s_runner(ctx), None),
+        "B2": lambda: (
+            R.search_runner(ctx, base, mode="semantic"),
+            R.search_runner(ctx, base, mode="semantic", flags=superseded),
+        ),
+        "H1": lambda: (R.search_runner(ctx, base), base_old),
+        "A1": lambda: (R.search_runner(ctx, base, flags=(True, False)), base_old),
+        "A2": lambda: (
+            R.search_runner(ctx, sv := R.make_service(corpus.services, status_aware=False)),
+            R.search_runner(ctx, sv, flags=superseded),
+        ),
+    }
+    if name in static_runners:
+        return static_runners[name]()
+    if name in ("B2b", "H2"):
+        c, cx = bctx.bge_loader()
+        sv = R.make_service(c.services)
+        return (
+            (R.search_runner(cx, sv, mode="semantic"), None)
+            if name == "B2b"
+            else (R.search_runner(cx, sv), R.search_runner(cx, sv, flags=superseded))
+        )
+    if name in ("H3", "H4"):
+        model = corpus.services.settings.search.rerank_model if name == "H3" else MINILM
+        sv = R.make_service(
+            corpus.services, reranker=_reranker(model, fake_rerank=bctx.fake_rerank)
+        )
+        return R.search_runner(ctx, sv, rerank="on"), R.search_runner(
+            ctx, sv, rerank="on", flags=superseded
+        )
+    raise ValueError(name)
+
+
 def run_retrieval(
     corpus: EvalCorpus,
     queries: list[dict[str, Any]],
@@ -45,11 +102,8 @@ def run_retrieval(
     bge_corpus: Callable[[], EvalCorpus] | None = None,
     fake_rerank: bool = False,
 ) -> list[R.ExperimentResult]:
-    """Run ``names`` in order. ``bge_corpus`` lazily builds the bge-m3 corpus (B2b, H2).
-    ``fake_rerank`` swaps the cross-encoders for the offline fake (smoke runs)."""
+    """Run ``names`` in order. ``bge_corpus`` lazily builds the bge-m3 corpus (B2b, H2)."""
     ctx = R.Context(corpus.services)
-    # Poison probes: each poison token searched as a query inside every repo. A token that lives
-    # only on an abandoned branch (or in the tool's own echo) must never come back.
     repo_names = [r[0] for r in corpus.services.db.query("SELECT name FROM repos")]
     probes = [
         {
@@ -61,13 +115,11 @@ def run_retrieval(
         for t in corpus.dataset.poison_tokens()
         for rn in repo_names
     ]
-    base = R.make_service(corpus.services)
-    base_old = R.search_runner(ctx, base, include_superseded=True)
     emb = f"{corpus.embedder_provider}:{corpus.embedder_model}"
     results: list[R.ExperimentResult] = []
     bge_cache: list[tuple[EvalCorpus, R.Context]] = []
 
-    def bge() -> tuple[EvalCorpus, R.Context]:
+    def load_bge() -> tuple[EvalCorpus, R.Context]:
         if not bge_cache:
             if bge_corpus is None:
                 raise RuntimeError("bge-m3 corpus not requested")
@@ -75,45 +127,13 @@ def run_retrieval(
             bge_cache.append((c, R.Context(c.services)))
         return bge_cache[0]
 
-    def reranker(model: str) -> Any:
-        return FakeReranker() if fake_rerank else CrossEncoderReranker(model)
-
-    def build(name: str) -> tuple[R.Runner, R.Runner | None]:
-        if name == "B0":
-            return R.grep_runner(ctx), None
-        if name == "B1":
-            return R.search_runner(ctx, base, mode="lexical"), R.search_runner(
-                ctx, base, mode="lexical", include_superseded=True
-            )
-        if name == "B1b":
-            return R.bm25s_runner(ctx), None
-        if name == "B2":
-            return R.search_runner(ctx, base, mode="semantic"), R.search_runner(
-                ctx, base, mode="semantic", include_superseded=True
-            )
-        if name == "B2b":
-            c, cx = bge()
-            sv = R.make_service(c.services)
-            return R.search_runner(cx, sv, mode="semantic"), None
-        if name == "H1":
-            return R.search_runner(ctx, base), base_old
-        if name == "H2":
-            c, cx = bge()
-            sv = R.make_service(c.services)
-            return R.search_runner(cx, sv), R.search_runner(cx, sv, include_superseded=True)
-        if name in ("H3", "H4"):
-            model = corpus.services.settings.search.rerank_model if name == "H3" else MINILM
-            sv = R.make_service(corpus.services, reranker=reranker(model))
-            return R.search_runner(ctx, sv, rerank="on"), R.search_runner(
-                ctx, sv, rerank="on", include_superseded=True
-            )
-        if name == "A1":
-            return R.search_runner(ctx, base, include_discarded=True), base_old
-        if name == "A2":
-            sv = R.make_service(corpus.services, status_aware=False)
-            return R.search_runner(ctx, sv), R.search_runner(ctx, sv, include_superseded=True)
-        raise ValueError(name)
-
+    bctx = _BuilderCtx(
+        corpus=corpus,
+        ctx=ctx,
+        base=R.make_service(corpus.services),
+        bge_loader=load_bge,
+        fake_rerank=fake_rerank,
+    )
     for name in names:
         params = {
             "experiment": name,
@@ -125,10 +145,9 @@ def run_retrieval(
             R.run_experiment(
                 name,
                 DESCRIPTIONS[name],
-                partial(build, name),
+                partial(_runner_builder, name, bctx),
                 queries,
-                params=params,
-                probes=probes,
+                R.EvaluateOptions(params=params, probes=probes),
             )
         )
         log.info("experiment %s done", name)

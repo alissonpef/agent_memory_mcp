@@ -5,13 +5,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import os
 import platform
+import shutil
 import subprocess
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+
+import psutil
 
 from memkeep.config import Settings
 from memkeep.eval.retrieval import ExperimentResult
@@ -26,9 +30,16 @@ EXPERIMENTS = (
 
 
 def _git_sha() -> str:
+    git_bin = shutil.which("git")
+    if not git_bin:
+        return "none"
     try:
-        out = subprocess.run(
-            ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=10
+        out = subprocess.run(  # noqa: S603  # fixed git rev-parse command
+            [git_bin, "rev-parse", "--short", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
         )
         return out.stdout.strip() or "none"
     except (OSError, subprocess.SubprocessError):
@@ -40,19 +51,22 @@ def _sha256(path: Path) -> str:
 
 
 def hardware() -> dict[str, Any]:
-    import psutil
-
     gpu = "none"
-    try:
-        out = subprocess.run(
-            ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-        gpu = out.stdout.strip().splitlines()[0] if out.returncode == 0 and out.stdout else "none"
-    except (OSError, subprocess.SubprocessError):
-        pass
+    nvidia_smi = shutil.which("nvidia-smi")
+    if nvidia_smi:
+        try:
+            out = subprocess.run(  # noqa: S603  # fixed nvidia-smi query command
+                [nvidia_smi, "--query-gpu=name", "--format=csv,noheader"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            gpu = (
+                out.stdout.strip().splitlines()[0] if out.returncode == 0 and out.stdout else "none"
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
     return {
         "cpu_model": platform.processor() or platform.machine(),
         "ram_gb": round(psutil.virtual_memory().total / 2**30, 1),
@@ -95,15 +109,13 @@ class Tracker:
         self.runs: list[tuple[str, str, ExperimentResult]] = []
         self._mlflow: Any = None
         if uri:
-            import mlflow
+            import mlflow  # noqa: PLC0415  # optional [eval] dependency loaded when tracking URI is set
 
             mlflow.set_tracking_uri(uri)
             self._mlflow = mlflow
 
     @contextmanager
     def _silence(self) -> Any:
-        import logging
-
         logger = logging.getLogger("mlflow")
         old = logger.level
         logger.setLevel(logging.ERROR)
@@ -152,7 +164,7 @@ class Tracker:
 def compare(uri: str, experiment: str, metric: str) -> list[tuple[str, float | None, str]]:
     """Latest run of every experiment id (B0, B1, ...) in ``experiment``, as
     ``(name, metric value, description)`` sorted by name."""
-    import mlflow
+    import mlflow  # noqa: PLC0415  # optional [eval] dependency loaded on demand
 
     mlflow.set_tracking_uri(uri)
     runs = mlflow.search_runs(experiment_names=[experiment], order_by=["start_time DESC"])
@@ -163,7 +175,10 @@ def compare(uri: str, experiment: str, metric: str) -> list[tuple[str, float | N
             continue
         val = r.get(f"metrics.{metric}")
         desc = str(r.get("tags.description") or "")
-        out[str(name)] = (None if val is None or val != val else float(val), desc)
+        out[str(name)] = (
+            None if val is None or (isinstance(val, float) and math.isnan(val)) else float(val),
+            desc,
+        )
     return [(k, v[0], v[1]) for k, v in sorted(out.items())]
 
 

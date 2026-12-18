@@ -11,6 +11,7 @@ from memkeep.eval import metrics as M
 from memkeep.eval.latency import percentile
 from memkeep.eval.retrieval import POISON_PREFIX, ExperimentResult
 from memkeep.models.handoff import HandoffInput
+from memkeep.models.tools import MemkeepToolError
 
 log = logging.getLogger(__name__)
 SECTIONS = ("## 1.", "## 2.", "## 3.", "## 4.", "## 5.", "## 6.", "## 7.", "## 8.", "## Proveni")
@@ -46,7 +47,7 @@ def run_handoff_eval(
                     summary_mode=summary_mode,
                 )
             )
-        except Exception as exc:
+        except MemkeepToolError as exc:
             errors += 1
             log.warning("handoff failed for a scope: %s", type(exc).__name__)
             continue

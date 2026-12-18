@@ -26,11 +26,11 @@ from memkeep.models.handoff import Handoff, HandoffInput
 log = logging.getLogger(__name__)
 N_QUESTIONS = 50
 QUESTIONS = (
-    "O que estava sendo feito em {repo}?",
-    "Qual foi a decisão técnica mais recente em {repo} e por quê?",
-    "Quais são os próximos passos em {repo}?",
+    "What was being worked on in {repo}?",
+    "What was the most recent technical decision in {repo} and why?",
+    "What are the next steps in {repo}?",
 )
-FAITHFULNESS_INPUT = "Resuma o objetivo, o estado atual e os próximos passos do trabalho."
+FAITHFULNESS_INPUT = "Summarize the current objective, current state, and next steps."
 
 
 @dataclass
@@ -83,13 +83,13 @@ def quiet_judge_telemetry() -> None:
 
 def ollama_judge(model: str, base_url: str) -> Judge:  # pragma: no cover - needs Ollama
     quiet_judge_telemetry()
-    from deepeval.metrics import AnswerRelevancyMetric
-    from deepeval.models import OllamaModel
-    from deepeval.test_case import LLMTestCase
-    from langchain_ollama import ChatOllama
-    from openai import AsyncOpenAI
-    from ragas.llms import llm_factory
-    from ragas.metrics.collections import Faithfulness
+    from deepeval.metrics import AnswerRelevancyMetric  # noqa: PLC0415  # heavy optional [eval] dep
+    from deepeval.models import OllamaModel  # noqa: PLC0415  # heavy optional [eval] dep
+    from deepeval.test_case import LLMTestCase  # noqa: PLC0415  # heavy optional [eval] dep
+    from langchain_ollama import ChatOllama  # noqa: PLC0415  # heavy optional [eval] dep
+    from openai import AsyncOpenAI  # noqa: PLC0415  # heavy optional [eval] dep
+    from ragas.llms import llm_factory  # noqa: PLC0415  # heavy optional [eval] dep
+    from ragas.metrics.collections import Faithfulness  # noqa: PLC0415  # heavy optional [eval] dep
 
     client = AsyncOpenAI(base_url=f"{base_url.rstrip('/')}/v1", api_key="ollama")
     faith = Faithfulness(llm=llm_factory(model, provider="openai", client=client))
@@ -126,36 +126,36 @@ def ollama_judge(model: str, base_url: str) -> Judge:  # pragma: no cover - need
     return Judge(faithfulness, relevancy, answer)
 
 
-def run_judge(
-    svc: Services,
-    queries: list[dict[str, Any]],
-    judge: Judge,
-    *,
-    n_questions: int = N_QUESTIONS,
-) -> ExperimentResult:
-    backend = LocalBackend(svc, fallback_cwd="")
-    res = ExperimentResult("handoff-judge", "faithfulness and answer relevancy of the handoff")
+def _score_faithfulness(
+    backend: LocalBackend, queries: list[dict[str, Any]], judge: Judge
+) -> tuple[list[tuple[str, Handoff]], list[float], int, int, int]:
     faith: list[float] = []
-    rel: list[float] = []
-    failures = calls = rejected = 0
     docs: list[tuple[str, Handoff]] = []
+    calls = failures = rejected = 0
     for repo, branch in scopes_of(queries):
         base = HandoffInput(repo=repo, branch=branch)
         extractive = backend.handoff(base)
         llm = backend.handoff(base.model_copy(update={"summary_mode": "llm"}))
         docs.append((repo, extractive))
         if any(w.startswith("llm_summary_") for w in llm.warnings):
-            rejected += 1  # fell back: nothing to judge, counted separately
+            rejected += 1
             continue
         response, _ = sections_text(llm)
         _, contexts = sections_text(extractive)
         calls += 1
         try:
             faith.append(judge.faithfulness(response, contexts))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # external LLM judge failure is recorded as metric
             failures += 1
             log.warning("faithfulness judge failed: %s", type(exc).__name__)
-    asked = 0
+    return docs, faith, calls, failures, rejected
+
+
+def _score_relevancy(
+    docs: list[tuple[str, Handoff]], judge: Judge, n_questions: int
+) -> tuple[list[float], int, int, int]:
+    rel: list[float] = []
+    calls = failures = asked = 0
     for i in range(n_questions):
         if not docs:
             break
@@ -166,9 +166,25 @@ def run_judge(
             ans = judge.answer(q, h.markdown or "")
             rel.append(judge.relevancy(q, ans))
             asked += 1
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # external LLM judge failure is recorded as metric
             failures += 1
             log.warning("relevancy judge failed: %s", type(exc).__name__)
+    return rel, calls, failures, asked
+
+
+def run_judge(
+    svc: Services,
+    queries: list[dict[str, Any]],
+    judge: Judge,
+    *,
+    n_questions: int = N_QUESTIONS,
+) -> ExperimentResult:
+    backend = LocalBackend(svc, fallback_cwd="")
+    res = ExperimentResult("handoff-judge", "faithfulness and answer relevancy of the handoff")
+    docs, faith, f_calls, f_fail, rejected = _score_faithfulness(backend, queries, judge)
+    rel, r_calls, r_fail, asked = _score_relevancy(docs, judge, n_questions)
+    calls = f_calls + r_calls
+    failures = f_fail + r_fail
     res.metrics = {
         "ragas_faithfulness": round(M.mean(faith), 4) if faith else 0.0,
         "answer_relevancy": round(M.mean(rel), 4) if rel else 0.0,

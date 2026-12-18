@@ -9,6 +9,7 @@ the cosine uses the corpus embedder). Supersede precision/recall compares (new -
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from collections import Counter
@@ -16,7 +17,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from memkeep.consolidate.heuristics import select_segments
+from memkeep.consolidate.heuristics import message_signal, select_segments
 from memkeep.consolidate.runner import Consolidator
 from memkeep.daemon import Services
 from memkeep.eval import metrics as M
@@ -37,14 +38,65 @@ def _norm(text: str) -> str:
 _EXISTING = re.compile(r"- id=(\S+) topic=(\S+) since=\S+\n  title: (.*)")
 
 
+def _oracle_extract(
+    msgs: dict[str, str],
+    index: dict[str, str],
+    by_evidence: dict[str, list[dict[str, Any]]],
+) -> dict[str, Any]:
+    cands, seen = [], set()
+    for alias, text in msgs.items():
+        real = index.get(_norm(text)[:100])
+        for g in by_evidence.get(real or "", []):
+            if g["decision_id"] in seen or not text:
+                continue
+            seen.add(g["decision_id"])
+            quote = " ".join(text.split())[:80].strip()
+            cands.append(
+                {
+                    "topic": g["topic"],
+                    "title": g["title"],
+                    "statement": g["statement"],
+                    "rationale": g.get("rationale"),
+                    "evidence_message_ids": [alias],
+                    "evidence_quotes": [quote],
+                    "confidence": 0.95,
+                }
+            )
+    return {"candidates": cands}
+
+
+def _oracle_relation(
+    user: str,
+    by_title: dict[str, dict[str, Any]],
+    old_of: dict[str, list[str]],
+    by_id: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    title = next((line[7:] for line in user.splitlines() if line.startswith("title: ")), "")
+    hit = by_title.get(title)
+    existing = _EXISTING.findall(user)
+    quote = next((line[3:-1] for line in user.splitlines() if line.startswith('- "')), "x")
+    target, relation = None, "unrelated"
+    if hit is not None:
+        old_titles = {by_id[o]["title"] for o in old_of[hit["decision_id"]] if o in by_id}
+        for eid, _topic, etitle in existing:
+            if etitle == title:
+                target, relation = eid, "duplicates"
+                break
+            if etitle in old_titles:
+                target, relation = eid, "supersedes"
+                break
+    return {
+        "candidate_title": title,
+        "existing_decision_id": target,
+        "relation": relation,
+        "justification_quote": quote[:300],
+        "confidence": 0.95,
+    }
+
+
 # ------------------------------------------------------------------ the perfect-model fake
 def oracle_chat(golden: Sequence[dict[str, Any]], evidence_text: dict[str, str]) -> FakeChat:
-    """A scripted model that behaves like a perfect LLM for the golden decisions: it extracts a
-    golden decision from the window that holds its evidence (with a literal quote) and judges
-    supersede relations from the golden links. Used for the CI invariant suite.
-
-    The prompt shows short aliases (``[msg 3]``), so the oracle recognises a window message by its
-    text (``evidence_text``: golden evidence message id -> full text) and cites the alias."""
+    """A scripted model that behaves like a perfect LLM for the golden decisions."""
     index = {_norm(t)[:100]: mid for mid, t in evidence_text.items()}
     by_evidence: dict[str, list[dict[str, Any]]] = {}
     for g in golden:
@@ -56,70 +108,26 @@ def oracle_chat(golden: Sequence[dict[str, Any]], evidence_text: dict[str, str])
 
     def messages(user: str) -> dict[str, str]:
         parts = _MSG.split(user)
-        out: dict[str, str] = {}
-        for i in range(1, len(parts) - 2, 3):
-            out[parts[i]] = parts[i + 2].strip()
-        return out
+        return {parts[i]: parts[i + 2].strip() for i in range(1, len(parts) - 2, 3)}
 
-    def respond(schema: Any, system: str, user: str) -> dict[str, Any]:
+    def respond(schema: Any, _system: str, user: str) -> dict[str, Any]:
         if schema.__name__ == "ExtractionResult":
-            msgs = messages(user)
-            cands, seen = [], set()
-            for alias, text in msgs.items():
-                real = index.get(_norm(text)[:100])
-                for g in by_evidence.get(real or "", []):
-                    if g["decision_id"] in seen or not text:
-                        continue
-                    seen.add(g["decision_id"])
-                    quote = " ".join(text.split())[:80].strip()
-                    cands.append(
-                        {
-                            "topic": g["topic"],
-                            "title": g["title"],
-                            "statement": g["statement"],
-                            "rationale": g.get("rationale"),
-                            "evidence_message_ids": [alias],
-                            "evidence_quotes": [quote],
-                            "confidence": 0.95,
-                        }
-                    )
-            return {"candidates": cands}
-        if schema.__name__ == "SupersedeCheck":  # the golden links are always real replacements
+            return _oracle_extract(messages(user), index, by_evidence)
+        if schema.__name__ == "SupersedeCheck":
             return {
                 "old_choice": "old",
                 "new_choice": "new",
                 "same_subject": True,
                 "same_choice": False,
             }
-        title = next((line[7:] for line in user.splitlines() if line.startswith("title: ")), "")
-        hit = by_title.get(title)
-        existing = _EXISTING.findall(user)  # (id, topic, title)
-        quote = next((line[3:-1] for line in user.splitlines() if line.startswith('- "')), "x")
-        target, relation = None, "unrelated"
-        if hit is not None:
-            old_titles = {by_id[o]["title"] for o in old_of[hit["decision_id"]] if o in by_id}
-            for eid, _topic, etitle in existing:
-                if etitle == title:
-                    target, relation = eid, "duplicates"
-                    break
-                if etitle in old_titles:
-                    target, relation = eid, "supersedes"
-                    break
-        return {
-            "candidate_title": title,
-            "existing_decision_id": target,
-            "relation": relation,
-            "justification_quote": quote[:300],
-            "confidence": 0.95,
-        }
+        return _oracle_relation(user, by_title, old_of, by_id)
 
     return FakeChat([respond] * 20000)
 
 
 # ------------------------------------------------------------------ L3: heuristics only
 def heuristic_only(svc: Services, session_ids: Sequence[str]) -> list[dict[str, Any]]:
-    """L3: every message that carries a decision signal becomes a candidate (its first sentence
-    as the title). No LLM: this is the extraction baseline."""
+    """L3: every message that carries a decision signal becomes a candidate."""
     out = []
     for sid in session_ids:
         rows = svc.db.query(
@@ -131,19 +139,20 @@ def heuristic_only(svc: Services, session_ids: Sequence[str]) -> list[dict[str, 
         for seg in select_segments(rows):
             seg_ids = set(seg.message_ids)
             for r in rows:
-                if r["message_id"] in seg_ids and r["role"] in ("user", "assistant"):
-                    from memkeep.consolidate.heuristics import message_signal
-
-                    if message_signal(r) == "phrase":
-                        first = re.split(r"(?<=[.!?])\s", (r["text"] or "").strip())[0]
-                        out.append(
-                            {
-                                "repo_id": repo_id,
-                                "statement": first[:300],
-                                "evidence": {r["message_id"]},
-                                "decision_id": None,
-                            }
-                        )
+                if (
+                    r["message_id"] in seg_ids
+                    and r["role"] in ("user", "assistant")
+                    and message_signal(r) == "phrase"
+                ):
+                    first = re.split(r"(?<=[.!?])\s", (r["text"] or "").strip())[0]
+                    out.append(
+                        {
+                            "repo_id": repo_id,
+                            "statement": first[:300],
+                            "evidence": {r["message_id"]},
+                            "decision_id": None,
+                        }
+                    )
     return out
 
 
@@ -293,20 +302,23 @@ def invariant_violations(svc: Services) -> list[str]:
     return out
 
 
-def run_decisions(
-    name: str,
-    description: str,
+@dataclass(frozen=True)
+class DecisionsEvalConfig:
+    """Parameters for scoring consolidation over a fixed session list."""
+
+    golden: Sequence[dict[str, Any]]
+    sessions: Sequence[str]
+    embed: Callable[[list[str]], list[list[float]]] | None = None
+    params: dict[str, Any] | None = None
+    progress: Callable[[int, int], None] | None = None
+
+
+def _run_consolidation_loop(
     svc: Services,
     gateway: LlmGateway,
-    golden: Sequence[dict[str, Any]],
-    *,
     sessions: Sequence[str],
-    embed: Callable[[list[str]], list[list[float]]] | None,
-    params: dict[str, Any] | None = None,
-    progress: Callable[[int, int], None] | None = None,
-) -> ExperimentResult:
-    """Consolidate ``sessions`` with ``gateway`` and score against ``golden``."""
-    res = ExperimentResult(name, description, params=dict(params or {}))
+    progress: Callable[[int, int], None] | None,
+) -> tuple[Counter[str], Counter[str], Counter[str]]:
     cons = Consolidator(svc, gateway)
     stats: Counter[str] = Counter()
     discards: Counter[str] = Counter()
@@ -325,31 +337,48 @@ def run_decisions(
                 progress(i, len(sessions))
     finally:
         cons.close()
+    return stats, discards, status
+
+
+def run_decisions(
+    name: str,
+    description: str,
+    svc: Services,
+    gateway: LlmGateway,
+    config: DecisionsEvalConfig,
+) -> ExperimentResult:
+    """Consolidate ``config.sessions`` with ``gateway`` and score against ``config.golden``."""
+    golden = config.golden
+    res = ExperimentResult(name, description, params=dict(config.params or {}))
+    stats, discards, status = _run_consolidation_loop(
+        svc, gateway, config.sessions, config.progress
+    )
     repo_of = {r["name"]: r["repo_id"] for r in svc.db.query("SELECT repo_id, name FROM repos")}
-    sess_repo = set()
-    for sid in sessions:
-        sess_repo.add(svc.db.scalar("SELECT repo_id FROM sessions WHERE session_id = ?", (sid,)))
     ev_scope = {
         r[0]
-        for sid in sessions
+        for sid in config.sessions
         for r in svc.db.query("SELECT message_id FROM messages WHERE session_id = ?", (sid,))
     }
     scope_gold = [g for g in golden if set(g["evidence_message_ids"]) & ev_scope]
-    pred = load_predicted(svc)
-    res.metrics.update(score(pred, golden, repo_of, embed, scope_golden=scope_gold))
+    res.metrics.update(
+        score(load_predicted(svc), golden, repo_of, config.embed, scope_golden=scope_gold)
+    )
     extracted = stats.get("extracted", 0)
     bad = discards.get("evidence_not_substring", 0) + discards.get("evidence_outside_window", 0)
     res.metrics["evidence_validity"] = round(1 - bad / extracted, 4) if extracted else 1.0
     calls = int(svc.db.scalar("SELECT COUNT(*) FROM llm_calls") or 0)
-    res.metrics["llm_calls_per_session"] = round(calls / len(sessions), 3) if sessions else 0.0
-    res.metrics["sessions"] = float(len(sessions))
-    res.metrics["invariant_violations"] = float(len(invariant_violations(svc)))
+    res.metrics["llm_calls_per_session"] = (
+        round(calls / len(config.sessions), 3) if config.sessions else 0.0
+    )
+    res.metrics["sessions"] = float(len(config.sessions))
+    violations = invariant_violations(svc)
+    res.metrics["invariant_violations"] = float(len(violations))
     res.params.update(
         {
             "status": dict(status),
             "discards": dict(discards),
             "stats": dict(stats),
-            "violations": invariant_violations(svc)[:20],
+            "violations": violations[:20],
         }
     )
     return res
@@ -357,14 +386,14 @@ def run_decisions(
 
 def golden_sessions(svc: Services, golden: Sequence[dict[str, Any]]) -> list[str]:
     """Main sessions that contain evidence of at least one golden decision."""
-    ids = {m for g in golden for m in g["evidence_message_ids"]}
+    ids = sorted({m for g in golden for m in g["evidence_message_ids"]})
     rows = svc.db.query(
         "SELECT s.session_id, (SELECT MAX(x.ts) FROM messages x WHERE x.session_id = s.session_id "
         "AND x.is_active_branch = 1 AND x.inherited = 0 AND x.is_sidechain = 0) AS last_ts "
         "FROM sessions s WHERE s.parent_session_id IS NULL AND s.is_sidechain = 0 "
         "AND s.tombstoned = 0 AND s.repo_id IS NOT NULL AND EXISTS (SELECT 1 FROM messages m "
-        f"WHERE m.session_id = s.session_id AND m.message_id IN ({', '.join('?' for _ in ids)})) "
+        "WHERE m.session_id = s.session_id AND m.message_id IN (SELECT value FROM json_each(?))) "
         "ORDER BY last_ts, s.session_id",
-        list(ids),
+        (json.dumps(ids),),
     )
     return [r[0] for r in rows]

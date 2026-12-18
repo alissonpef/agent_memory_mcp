@@ -7,23 +7,29 @@ the product's search (grep, bm25s) are scored by exactly the same code.
 
 from __future__ import annotations
 
+import json
 import logging
+import re
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+import numpy as np
+
 from memkeep.daemon import Services
 from memkeep.eval import metrics as M
+from memkeep.eval.latency import percentile
 from memkeep.models.search import RerankMode, SearchMode, SearchRequest
 from memkeep.search import lexical
 from memkeep.search.rerank import Reranker
-from memkeep.search.service import SearchService, resolve_branch, resolve_repo
+from memkeep.search.service import SearchRuntime, SearchService, resolve_branch, resolve_repo
 
 log = logging.getLogger(__name__)
 
 POISON_PREFIX = "POISON-"
 TOP = 10
+MAX_RANKED = 50
 
 
 @dataclass(frozen=True)
@@ -89,9 +95,10 @@ def search_runner(
     *,
     mode: SearchMode = "hybrid",
     rerank: RerankMode = "off",
-    include_discarded: bool = False,
-    include_superseded: bool = False,
+    flags: tuple[bool, bool] = (False, False),
 ) -> Runner:
+    include_discarded, include_superseded = flags
+
     def run(q: dict[str, Any]) -> list[Ranked]:
         f = q.get("filters") or {}
         req = SearchRequest(
@@ -102,7 +109,7 @@ def search_runner(
             rerank=rerank,
             include_discarded=include_discarded,
             include_superseded=include_superseded,
-            limit=50,
+            limit=MAX_RANKED,
         )
         res = service.search(req, fallback_cwd="")
         out = []
@@ -126,15 +133,8 @@ def grep_runner(ctx: Context) -> Runner:
         repo_id, branch = ctx.scope(q)
         terms = lexical.query_terms(q["query"])
         flt = lexical.ChunkFilter(repo_id=repo_id, branch=branch)
-        where, params = flt.sql("c")
-        rows = ctx.db.query(
-            f"SELECT chunk_id, title, text, message_ids, ts_end FROM chunks c "
-            f"WHERE {where} AND c.is_active = 1",
-            params,
-        )
+        rows = lexical.iter_active_chunks(ctx.db, flt)
         scored: list[tuple[int, str, Ranked]] = []
-        import json
-
         for r in rows:
             hay = _fold(f"{r['title'] or ''}\n{r['text']}")
             n = sum(1 for t in terms if t in hay)
@@ -183,11 +183,7 @@ def grep_runner(ctx: Context) -> Runner:
 # ------------------------------------------------------------------ B1b: bm25s
 def bm25s_runner(ctx: Context) -> Runner:
     """B1b: bm25s over the same chunk and decision documents, filtered like the product."""
-    import json
-    import re
-
-    import bm25s
-    import numpy as np
+    import bm25s  # noqa: PLC0415  # optional B1b benchmark dependency loaded on demand
 
     word = re.compile(r"\w+", re.UNICODE)
 
@@ -220,9 +216,8 @@ def bm25s_runner(ctx: Context) -> Runner:
             )
         )
         meta.append((d["repo_id"], d["branch"]))
-    texts = [f"{x.text}" for x in docs]
     retriever = bm25s.BM25()
-    retriever.index([toks(t) for t in texts], show_progress=False)
+    retriever.index([toks(x.text) for x in docs], show_progress=False)
 
     def run(q: dict[str, Any]) -> list[Ranked]:
         repo_id, branch = ctx.scope(q)
@@ -230,7 +225,7 @@ def bm25s_runner(ctx: Context) -> Runner:
         order = np.argsort(-scores)
         out: list[Ranked] = []
         for i in order:
-            if scores[i] <= 0 or len(out) >= 50:
+            if scores[i] <= 0 or len(out) >= MAX_RANKED:
                 break
             r_id, br = meta[i]
             if repo_id is not None and r_id != repo_id:
@@ -244,60 +239,74 @@ def bm25s_runner(ctx: Context) -> Runner:
     return run
 
 
+@dataclass(frozen=True)
+class EvaluateOptions:
+    """Optional overrides when scoring one retrieval experiment."""
+
+    run_status: Runner | None = None
+    params: dict[str, Any] | None = None
+    probes: Sequence[dict[str, Any]] = ()
+
+
+def _eval_one_query(
+    q: dict[str, Any],
+    run: Runner,
+    run_status: Runner | None,
+    by_type: dict[str, dict[str, list[float]]],
+    accum: tuple[list[tuple[str, float, bool]], list[float], list[float]],
+) -> tuple[dict[str, Any], bool]:
+    top1, cvo, latencies = accum
+    t0 = time.perf_counter()
+    ranked = run(q)
+    latencies.append((time.perf_counter() - t0) * 1000)
+    rel = relevant_of(q)
+    keys = [r.keys for r in ranked]
+    leak = any(POISON_PREFIX in r.text for r in ranked[:TOP])
+    row: dict[str, Any] = {
+        "qid": q["qid"],
+        "type": q["type"],
+        "ranked": [(r.kind, r.id, round(r.score, 6)) for r in ranked[:TOP]],
+        "poison_leak": leak,
+    }
+    answerable = q["type"] != "abstention"
+    top1.append((q["qid"], ranked[0].score if ranked else 0.0, answerable))
+    if answerable and rel:
+        vals = {
+            "recall_at_5": M.recall_at_k(keys, rel, 5),
+            "recall_at_10": M.recall_at_k(keys, rel, 10),
+            "mrr_at_10": M.mrr_at_k(keys, rel, 10),
+            "ndcg_at_10": M.ndcg_at_k(keys, rel, 10),
+        }
+        row.update(vals)
+        for k, v in vals.items():
+            by_type.setdefault(k, {}).setdefault(q["type"], []).append(v)
+    if q["type"] == "current_vs_old" and q.get("expected_decision_id"):
+        ids = [r.id for r in (run_status if run_status is not None else run)(q)]
+        ok = M.current_vs_old(ids, q["expected_decision_id"], q.get("must_not_rank_above") or [])
+        row["current_vs_old"] = ok
+        cvo.append(1.0 if ok else 0.0)
+    return row, leak
+
+
 # ------------------------------------------------------------------ scoring
 def evaluate(
     name: str,
     description: str,
     run: Runner,
     queries: Sequence[dict[str, Any]],
-    *,
-    run_status: Runner | None = None,
-    params: dict[str, Any] | None = None,
-    probes: Sequence[dict[str, Any]] = (),
+    options: EvaluateOptions | None = None,
 ) -> ExperimentResult:
-    """Run ``run`` over the queries and compute every retrieval metric.
-
-    ``run_status`` answers ``current_vs_old`` queries with superseded decisions listed (so the
-    status rule has something to demote); it defaults to ``run``."""
-    res = ExperimentResult(name, description, params=dict(params or {}))
+    """Run ``run`` over the queries and compute every retrieval metric."""
+    opts = options or EvaluateOptions()
+    res = ExperimentResult(name, description, params=dict(opts.params or {}))
     by_type: dict[str, dict[str, list[float]]] = {}
-    top1: list[tuple[str, float, bool]] = []  # (qid, top-1 score, answerable)
+    top1: list[tuple[str, float, bool]] = []
     cvo: list[float] = []
-    poison = 0
     latencies: list[float] = []
+    poison = 0
     for q in queries:
-        t0 = time.perf_counter()
-        ranked = run(q)
-        latencies.append((time.perf_counter() - t0) * 1000)
-        rel = relevant_of(q)
-        keys = [r.keys for r in ranked]
-        leak = any(POISON_PREFIX in r.text for r in ranked[:TOP])
+        row, leak = _eval_one_query(q, run, opts.run_status, by_type, (top1, cvo, latencies))
         poison += leak
-        row: dict[str, Any] = {
-            "qid": q["qid"],
-            "type": q["type"],
-            "ranked": [(r.kind, r.id, round(r.score, 6)) for r in ranked[:TOP]],
-            "poison_leak": leak,
-        }
-        answerable = q["type"] != "abstention"
-        top1.append((q["qid"], ranked[0].score if ranked else 0.0, answerable))
-        if answerable and rel:
-            vals = {
-                "recall_at_5": M.recall_at_k(keys, rel, 5),
-                "recall_at_10": M.recall_at_k(keys, rel, 10),
-                "mrr_at_10": M.mrr_at_k(keys, rel, 10),
-                "ndcg_at_10": M.ndcg_at_k(keys, rel, 10),
-            }
-            row.update(vals)
-            for k, v in vals.items():
-                by_type.setdefault(k, {}).setdefault(q["type"], []).append(v)
-        if q["type"] == "current_vs_old" and q.get("expected_decision_id"):
-            ids = [r.id for r in (run_status if run_status is not None else run)(q)]
-            ok = M.current_vs_old(
-                ids, q["expected_decision_id"], q.get("must_not_rank_above") or []
-            )
-            row["current_vs_old"] = ok
-            cvo.append(1.0 if ok else 0.0)
         res.per_query.append(row)
     for metric, groups in by_type.items():
         allv = [v for vs in groups.values() for v in vs]
@@ -308,18 +317,16 @@ def evaluate(
         res.metrics["current_vs_old_acc"] = round(M.mean(cvo), 4)
     res.metrics["poison_leak_rate"] = round(poison / len(queries), 4) if queries else 0.0
     res.metrics.update(_abstention(top1))
-    if probes:
+    if opts.probes:
         leaked = sum(
             1
-            for p in probes
+            for p in opts.probes
             if any(p["query"] in r.text or p["query"] in r.id for r in run(p)[:TOP])
         )
-        res.metrics["poison_probe_leak_rate"] = round(leaked / len(probes), 4)
-        res.metrics["poison_probes"] = float(len(probes))
+        res.metrics["poison_probe_leak_rate"] = round(leaked / len(opts.probes), 4)
+        res.metrics["poison_probes"] = float(len(opts.probes))
     sl = sorted(latencies)
     if sl:
-        from memkeep.eval.latency import percentile
-
         res.metrics["latency_p50_ms"] = round(percentile(sl, 50), 2)
         res.metrics["latency_p95_ms"] = round(percentile(sl, 95), 2)
     res.metrics["queries"] = float(len(queries))
@@ -343,19 +350,22 @@ def run_experiment(
     description: str,
     build: Callable[[], tuple[Runner, Runner | None]],
     queries: Sequence[dict[str, Any]],
-    params: dict[str, Any] | None = None,
-    probes: Sequence[dict[str, Any]] = (),
+    options: EvaluateOptions | None = None,
 ) -> ExperimentResult:
-    """``build`` may raise (missing model, no network): the experiment is then reported as
-    skipped with the reason instead of failing the whole eval."""
+    """``build`` may raise (missing model, no network): reported as skipped."""
+    opts = options or EvaluateOptions()
     try:
         run, run_status = build()
         return evaluate(
-            name, description, run, queries, run_status=run_status, params=params, probes=probes
+            name,
+            description,
+            run,
+            queries,
+            EvaluateOptions(run_status=run_status, params=opts.params, probes=opts.probes),
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  # missing optional model/extra marks experiment skipped
         log.warning("experiment %s skipped: %s", name, type(exc).__name__)
-        r = ExperimentResult(name, description, params=dict(params or {}))
+        r = ExperimentResult(name, description, params=dict(opts.params or {}))
         r.skipped = f"{type(exc).__name__}: {str(exc)[:200]}"
         return r
 
@@ -369,8 +379,6 @@ def make_service(
     return SearchService(
         svc.store,
         svc.settings,
-        vectors=svc.vectors,
-        embedder=svc.embedder,
-        reranker=reranker,
+        SearchRuntime(vectors=svc.vectors, embedder=svc.embedder, reranker=reranker),
         status_aware=status_aware,
     )

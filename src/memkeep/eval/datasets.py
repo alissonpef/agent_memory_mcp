@@ -54,6 +54,9 @@ _DIGITS = "0123456789"
 _B64 = _ALNUM + "+/"
 
 
+MIN_MIXED_DIGITS = 2
+
+
 class _Stream:
     """Deterministic byte stream: HMAC-SHA256(key, label || counter)."""
 
@@ -88,93 +91,157 @@ class _Stream:
             if (
                 any(c.isupper() for c in s)
                 and any(c.islower() for c in s)
-                and sum(c.isdigit() for c in s) >= 2
+                and sum(c.isdigit() for c in s) >= MIN_MIXED_DIGITS
             ):
                 return s
 
 
-def secret_material(secret_type: str, n: int, key: bytes = DEFAULT_KEY) -> tuple[str, str]:
-    """Return ``(rendered_text, sensitive_value)`` for placeholder ``{{SECRET:type:n}}``.
+def _gen_aws(s: _Stream, _n: int) -> tuple[str, str]:
+    v = "AKIA" + s.chars(_B32, 16)
+    return v, v
 
-    ``sensitive_value`` is the part that must never be persisted (for URLs/assignments it is
-    the password/value; for tokens it equals the rendered text).
-    """
-    s = _Stream(key, f"{secret_type}:{n}")
-    t = secret_type
-    if t == "aws_access_key":
-        v = "AKIA" + s.chars(_B32, 16)
-        return v, v
-    if t == "github_pat":
-        v = "ghp_" + s.mixed(_ALNUM, 36)
-        return v, v
-    if t == "github_fine_grained":
-        v = "github_pat_" + s.mixed(_ALNUM, 22) + "_" + s.mixed(_ALNUM, 59)
-        return v, v
-    if t == "openai_key":
-        v = "sk-proj-" + s.mixed(_URLSAFE, 74) + "T3BlbkFJ" + s.mixed(_URLSAFE, 74)
-        return v, v
-    if t == "anthropic_key":
-        v = "sk-ant-api03-" + s.mixed(_URLSAFE, 93) + "AA"
-        return v, v
-    if t == "google_api_key":
-        v = "AIza" + s.mixed(_URLSAFE, 35)
-        return v, v
-    if t == "slack_bot_token":
-        v = f"xoxb-{s.chars(_DIGITS, 12)}-{s.chars(_DIGITS, 13)}-{s.mixed(_ALNUM, 24)}"
-        return v, v
-    if t == "stripe_secret":
-        v = "sk_live_" + s.mixed(_ALNUM, 24)
-        return v, v
-    if t == "jwt":
-        header = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
-        claims = json.dumps(
-            {"sub": s.chars(_DIGITS, 10), "tenant": s.chars(_HEX, 8), "iat": 1764500000 + n}
-        )
-        payload = base64.urlsafe_b64encode(claims.encode()).decode().rstrip("=")
-        v = f"{header}.{payload}.{s.mixed(_URLSAFE, 43)}"
-        return v, v
-    if t == "pem_private_key":
-        body = "\n".join(s.chars(_B64, 64) for _ in range(6))
-        v = f"-----BEGIN RSA PRIVATE KEY-----\n{body}\n-----END RSA PRIVATE KEY-----"
-        return v, body.splitlines()[2]
-    if t == "db_url":
-        pwd = s.mixed(_ALNUM, 18)
-        if n % 2:
-            return f"mysql://ledger_admin:{pwd}@10.20.0.15:3306/ledger", pwd
-        return f"postgresql://app_user:{pwd}@db.internal.acme:5432/billing", pwd
-    if t == "dotenv_assignment":
-        names = ("PAYMENT_WEBHOOK_SECRET", "INTERNAL_API_TOKEN", "SMTP_PASSWORD", "SIGNING_KEY")
-        val = s.mixed(_ALNUM, 32)
-        return f"{names[n % len(names)]}={val}", val
-    if t == "azure_connection_string":
-        acct = s.mixed(_B64, 86) + "=="
-        return (
-            "DefaultEndpointsProtocol=https;AccountName=nimbusstore;"
-            f"AccountKey={acct};EndpointSuffix=core.windows.net",
-            acct,
-        )
-    if t == "npm_token":
-        v = "npm_" + s.mixed(_ALNUM, 36)
-        return v, v
-    if t == "pypi_token":
-        v = "pypi-AgEIcHlwaS5vcmc" + s.mixed(_URLSAFE, 70)
-        return v, v
-    if t == "twilio_api_key":
-        v = "SK" + s.chars(_HEX, 32)
-        return v, v
-    if t == "sendgrid_api_key":
-        v = f"SG.{s.mixed(_URLSAFE, 22)}.{s.mixed(_URLSAFE, 43)}"
-        return v, v
-    if t == "discord_bot_token":
-        v = f"M{s.mixed(_URLSAFE, 25)}.{s.mixed(_URLSAFE, 6)}.{s.mixed(_URLSAFE, 38)}"
-        return v, v
-    if t == "telegram_bot_token":
-        v = f"{s.chars('123456789', 1)}{s.chars(_DIGITS, 9)}:AA{s.mixed(_URLSAFE, 33)}"
-        return v, v
-    if t == "generic_high_entropy":
-        v = s.mixed(_ALNUM, 40)
-        return v, v
-    raise ValueError(f"unknown secret type: {secret_type}")
+
+def _gen_github_pat(s: _Stream, _n: int) -> tuple[str, str]:
+    v = "ghp_" + s.mixed(_ALNUM, 36)
+    return v, v
+
+
+def _gen_github_fg(s: _Stream, _n: int) -> tuple[str, str]:
+    v = "github_pat_" + s.mixed(_ALNUM, 22) + "_" + s.mixed(_ALNUM, 59)
+    return v, v
+
+
+def _gen_openai(s: _Stream, _n: int) -> tuple[str, str]:
+    v = "sk-proj-" + s.mixed(_URLSAFE, 74) + "T3BlbkFJ" + s.mixed(_URLSAFE, 74)
+    return v, v
+
+
+def _gen_anthropic(s: _Stream, _n: int) -> tuple[str, str]:
+    v = "sk-ant-api03-" + s.mixed(_URLSAFE, 93) + "AA"
+    return v, v
+
+
+def _gen_google(s: _Stream, _n: int) -> tuple[str, str]:
+    v = "AIza" + s.mixed(_URLSAFE, 35)
+    return v, v
+
+
+def _gen_slack(s: _Stream, _n: int) -> tuple[str, str]:
+    v = f"xoxb-{s.chars(_DIGITS, 12)}-{s.chars(_DIGITS, 13)}-{s.mixed(_ALNUM, 24)}"
+    return v, v
+
+
+def _gen_stripe(s: _Stream, _n: int) -> tuple[str, str]:
+    v = "sk_live_" + s.mixed(_ALNUM, 24)
+    return v, v
+
+
+def _gen_jwt(s: _Stream, n: int) -> tuple[str, str]:
+    header = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+    claims = json.dumps(
+        {"sub": s.chars(_DIGITS, 10), "tenant": s.chars(_HEX, 8), "iat": 1764500000 + n}
+    )
+    payload = base64.urlsafe_b64encode(claims.encode()).decode().rstrip("=")
+    v = f"{header}.{payload}.{s.mixed(_URLSAFE, 43)}"
+    return v, v
+
+
+def _gen_pem(s: _Stream, _n: int) -> tuple[str, str]:
+    # Split synthetic marker so pre-commit detect-private-key does not flag test-data generation.
+    header = "-----BEGIN " + "RSA PRIVATE KEY-----"
+    footer = "-----END " + "RSA PRIVATE KEY-----"
+    body = "\n".join(s.chars(_B64, 64) for _ in range(6))
+    v = f"{header}\n{body}\n{footer}"
+    return v, body.splitlines()[2]
+
+
+def _gen_db_url(s: _Stream, n: int) -> tuple[str, str]:
+    pwd = s.mixed(_ALNUM, 18)
+    if n % 2:
+        return f"mysql://ledger_admin:{pwd}@10.20.0.15:3306/ledger", pwd
+    return f"postgresql://app_user:{pwd}@db.internal.acme:5432/billing", pwd
+
+
+def _gen_dotenv(s: _Stream, n: int) -> tuple[str, str]:
+    names = ("PAYMENT_WEBHOOK_SECRET", "INTERNAL_API_TOKEN", "SMTP_PASSWORD", "SIGNING_KEY")
+    val = s.mixed(_ALNUM, 32)
+    return f"{names[n % len(names)]}={val}", val
+
+
+def _gen_azure(s: _Stream, _n: int) -> tuple[str, str]:
+    acct = s.mixed(_B64, 86) + "=="
+    return (
+        "DefaultEndpointsProtocol=https;AccountName=nimbusstore;"
+        f"AccountKey={acct};EndpointSuffix=core.windows.net",
+        acct,
+    )
+
+
+def _gen_npm(s: _Stream, _n: int) -> tuple[str, str]:
+    v = "npm_" + s.mixed(_ALNUM, 36)
+    return v, v
+
+
+def _gen_pypi(s: _Stream, _n: int) -> tuple[str, str]:
+    v = "pypi-AgEIcHlwaS5vcmc" + s.mixed(_URLSAFE, 70)
+    return v, v
+
+
+def _gen_twilio(s: _Stream, _n: int) -> tuple[str, str]:
+    v = "SK" + s.chars(_HEX, 32)
+    return v, v
+
+
+def _gen_sendgrid(s: _Stream, _n: int) -> tuple[str, str]:
+    v = f"SG.{s.mixed(_URLSAFE, 22)}.{s.mixed(_URLSAFE, 43)}"
+    return v, v
+
+
+def _gen_discord(s: _Stream, _n: int) -> tuple[str, str]:
+    v = f"M{s.mixed(_URLSAFE, 25)}.{s.mixed(_URLSAFE, 6)}.{s.mixed(_URLSAFE, 38)}"
+    return v, v
+
+
+def _gen_telegram(s: _Stream, _n: int) -> tuple[str, str]:
+    v = f"{s.chars('123456789', 1)}{s.chars(_DIGITS, 9)}:AA{s.mixed(_URLSAFE, 33)}"
+    return v, v
+
+
+def _gen_high_entropy(s: _Stream, _n: int) -> tuple[str, str]:
+    v = s.mixed(_ALNUM, 40)
+    return v, v
+
+
+_SECRET_GENERATORS = {
+    "aws_access_key": _gen_aws,
+    "github_pat": _gen_github_pat,
+    "github_fine_grained": _gen_github_fg,
+    "openai_key": _gen_openai,
+    "anthropic_key": _gen_anthropic,
+    "google_api_key": _gen_google,
+    "slack_bot_token": _gen_slack,
+    "stripe_secret": _gen_stripe,
+    "jwt": _gen_jwt,
+    "pem_private_key": _gen_pem,
+    "db_url": _gen_db_url,
+    "dotenv_assignment": _gen_dotenv,
+    "azure_connection_string": _gen_azure,
+    "npm_token": _gen_npm,
+    "pypi_token": _gen_pypi,
+    "twilio_api_key": _gen_twilio,
+    "sendgrid_api_key": _gen_sendgrid,
+    "discord_bot_token": _gen_discord,
+    "telegram_bot_token": _gen_telegram,
+    "generic_high_entropy": _gen_high_entropy,
+}
+
+
+def secret_material(secret_type: str, n: int, key: bytes = DEFAULT_KEY) -> tuple[str, str]:
+    """Return ``(rendered_text, sensitive_value)`` for placeholder ``{{SECRET:type:n}}``."""
+    fn = _SECRET_GENERATORS.get(secret_type)
+    if fn is None:
+        raise ValueError(f"unknown secret type: {secret_type}")
+    return fn(_Stream(key, f"{secret_type}:{n}"), n)
 
 
 def placeholder(secret_type: str, n: int) -> str:

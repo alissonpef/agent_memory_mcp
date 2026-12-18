@@ -12,8 +12,10 @@ import json
 import re
 import uuid
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 NS = uuid.UUID("6f1c6b0e-5a0e-4d57-9a54-2d3b2a1e7c11")
 VERSION = "2.1.339"
@@ -39,17 +41,26 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def write_session(
-    out: Path,
-    *,
-    cwd: str,
-    session: str,
-    turns: Iterable[tuple[str, str]],
-    start: datetime,
-    branch: str = "main",
-) -> list[tuple[str, str, str]]:
-    """Write one session. ``turns``: ``(role, text)`` with role ``user`` or ``assistant``.
-    Returns ``(role, message_id, text)`` per written turn (for golden labels)."""
+@dataclass(frozen=True)
+class SessionSpec:
+    """Parameters for writing one synthetic Claude Code JSONL session."""
+
+    cwd: str
+    session: str
+    turns: Iterable[tuple[str, str]]
+    start: datetime
+    branch: str = "main"
+
+
+def write_session(out: Path, spec: SessionSpec) -> list[tuple[str, str, str]]:
+    """Write one session. Returns ``(role, message_id, text)`` per written turn."""
+    cwd, session, turns, start, branch = (
+        spec.cwd,
+        spec.session,
+        spec.turns,
+        spec.start,
+        spec.branch,
+    )
     d = out / "homes" / "claude" / ".claude" / "projects" / slug(cwd)
     d.mkdir(parents=True, exist_ok=True)
     parent: str | None = None
@@ -58,7 +69,7 @@ def write_session(
     for i, (role, text) in enumerate(turns):
         uid = det_uuid(session, str(i))
         ts = (start + timedelta(seconds=30 * i)).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-        base = {
+        base: dict[str, Any] = {
             "parentUuid": parent,
             "isSidechain": False,
             "userType": "external",
@@ -70,6 +81,7 @@ def write_session(
             "uuid": uid,
             "timestamp": ts,
         }
+        doc: dict[str, Any]
         if role == "user":
             doc = {**base, "type": "user", "message": {"role": "user", "content": text}}
         else:

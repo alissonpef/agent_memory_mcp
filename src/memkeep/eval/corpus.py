@@ -11,8 +11,10 @@ from typing import Any
 
 from memkeep.config import Settings, load_settings
 from memkeep.daemon import Services, build_services
+from memkeep.embed.fake import HashEmbedder
 from memkeep.eval.datasets import SyntheticDataset, materialize_tree
 from memkeep.paths import discover_agent_roots
+from memkeep.store.vectors import InMemoryVectorStore
 
 log = logging.getLogger(__name__)
 
@@ -79,17 +81,24 @@ def seed_golden_decisions(svc: Services, golden: list[dict[str, Any]]) -> int:
     return n
 
 
+@dataclass(frozen=True)
+class CorpusOptions:
+    """Options for building an isolated synthetic evaluation corpus."""
+
+    provider: str = "fake"
+    model: str | None = None
+    seed_decisions: bool = True
+    distractors: Path | None = None
+    overrides: dict[str, Any] | None = None
+
+
 def build_corpus(
     dataset_dir: Path,
     scratch: Path,
-    *,
-    provider: str = "fake",
-    model: str | None = None,
-    seed_decisions: bool = True,
-    distractors: Path | None = None,
-    **overrides: Any,
+    options: CorpusOptions | None = None,
 ) -> EvalCorpus:
     """Materialize the dataset (real-format fake secrets), ingest it and embed it."""
+    opts = options or CorpusOptions()
     if scratch.exists():
         shutil.rmtree(scratch)
     scratch.mkdir(parents=True)
@@ -97,11 +106,10 @@ def build_corpus(
     materialize_tree(dataset_dir, root)
     ds = SyntheticDataset(root)
     data_dir = scratch / "data"
-    settings = eval_settings(data_dir, provider=provider, model=model, **overrides)
-    if provider == "fake":
-        from memkeep.embed.fake import HashEmbedder
-        from memkeep.store.vectors import InMemoryVectorStore
-
+    settings = eval_settings(
+        data_dir, provider=opts.provider, model=opts.model, **(opts.overrides or {})
+    )
+    if opts.provider == "fake":
         svc = build_services(
             settings, embedder=HashEmbedder(dim=384), vectors=InMemoryVectorStore()
         )
@@ -110,14 +118,14 @@ def build_corpus(
     stats = svc.pipeline.ingest_all(discover_agent_roots([ds.homes]), full=True)
     if stats.files_error:
         raise RuntimeError(f"ingest of the synthetic dataset had {stats.files_error} errors")
-    if distractors is not None:
+    if opts.distractors is not None:
         # public agent trajectories as noise (needle in a haystack); never golden-labelled
-        log.info("ingesting distractors from %s", distractors)
-        svc.pipeline.ingest_all(discover_agent_roots([distractors]), full=True)
-    if seed_decisions:
+        log.info("ingesting distractors from %s", opts.distractors)
+        svc.pipeline.ingest_all(discover_agent_roots([opts.distractors]), full=True)
+    if opts.seed_decisions:
         seed_golden_decisions(svc, ds.golden_decisions())
     svc.embed_pending()
-    return EvalCorpus(ds, svc, provider, model or settings.embedding.model, scratch)
+    return EvalCorpus(ds, svc, opts.provider, opts.model or settings.embedding.model, scratch)
 
 
 def materialize_copy(dataset_dir: Path, dst: Path) -> SyntheticDataset:
