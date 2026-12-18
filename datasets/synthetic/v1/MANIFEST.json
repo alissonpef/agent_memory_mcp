@@ -209,7 +209,7 @@
   },
   "homes/claude/.claude/projects/-home-dev-work-nimbus-infra/0f225b83-3a93-4536-95cc-7bce2765a888.jsonl": {
    "bytes": 58981,
-   "sha256": "13a754d9e756f4e4e491de3e078de7d7c4bf68c8a1d993e1a7a155c802900fbc"
+   "sha256": "1edbfc1bfabd6f8c81b6d0fba778d8aaf2083ac82ea4f48e28960f97461b413d"
   },
   "homes/claude/.claude/projects/-home-dev-work-nimbus-infra/4b5f21f6-c8f8-46b1-a060-74cfc1b9d099.jsonl": {
    "bytes": 53994,
@@ -233,7 +233,7 @@
   },
   "homes/claude/.claude/projects/-home-dev-work-nimbus-infra/b351e5f5-4f25-4cdb-93c3-c95dd8b34156.jsonl": {
    "bytes": 62430,
-   "sha256": "d5e642e2507f6c0b41df27075c81777ce7c97334ec0100a37c78f8378b193ef8"
+   "sha256": "b7dfa9f9d9d85444971be632ac844979f985cac743194c6d13e4edf9303e6942"
   },
   "homes/claude/.claude/projects/-home-dev-work-orbit-mobile/10a93f6c-321d-411c-bb73-f74317064b0b.jsonl": {
    "bytes": 35542,
@@ -257,7 +257,7 @@
   },
   "homes/claude/.claude/projects/-home-dev-work-pixel-web/c348a65b-ea5c-41be-b3aa-68bd571bb7a0.jsonl": {
    "bytes": 50562,
-   "sha256": "f63efab32a116684d53adc27ddbc40aebf90155bd418e6fb9595d9a53fac4353"
+   "sha256": "51d67994024e1dc6fa1799839341a076b00abf0dda58c8f90c1ee35ab9311290"
   },
   "homes/claude/.claude/projects/-home-dev-work-sigma-ml/20b32653-b69f-4109-95f1-8b7ea6abc4f8.jsonl": {
    "bytes": 49062,
@@ -277,7 +277,7 @@
   },
   "homes/claude/.claude/projects/C--Users-dev-work-acme-billing/8260ef38-6143-4cda-ad89-44874755b2aa.jsonl": {
    "bytes": 50090,
-   "sha256": "d59004f583bde79d04fa47606a2f5ef01432653d22d7ebb21f306500817f5bfe"
+   "sha256": "4b6222966d67e46b9148290c993041db125efb13b10464e89f0c60912f8b54d7"
   },
   "homes/claude/.claude/projects/C--Users-dev-work-acme-billing/de13263c-c436-491a-9725-6f46d4a3f4b0.jsonl": {
    "bytes": 49001,
@@ -365,7 +365,7 @@
   },
   "homes/codex/.codex/sessions/2026/11/02/rollout-2026-11-02T10-18-01-019a030b-ee19-4cfa-a3f4-eabe595a80ec.jsonl": {
    "bytes": 27969,
-   "sha256": "6fb71397cf4a88ea68c1d24034885a073c32470e684ed319963fd84eb44472fb"
+   "sha256": "64959f36d27551ed1c9f66b1a5b8e87207a9472ce2ffb3d9c92b18c6c5167860"
   },
   "homes/codex/.codex/sessions/2026/11/04/rollout-2026-11-04T13-55-00-019ad48f-61a5-405e-b66d-129785231773.jsonl": {
    "bytes": 27708,
@@ -445,7 +445,7 @@
   },
   "homes/codex/.codex/sessions/2026/11/22/rollout-2026-11-22T11-56-03-019a7bdf-f577-4afd-8115-38ca91d69e0b.jsonl": {
    "bytes": 18730,
-   "sha256": "945f5c238149ecf5a3d2f1196419259fd23a167a12ac029259916e24eaecd08f"
+   "sha256": "f544ba97ae875984206b2c0ff0c6f7213569944d39317effb718a480f0a2aeb4"
   },
   "homes/codex/.codex/sessions/2026/11/22/rollout-2026-11-22T15-12-00-019a9367-95f0-41b2-b69c-5f1cd4a79d26.jsonl": {
    "bytes": 21686,
@@ -597,7 +597,7 @@
   },
   "homes/gemini/.gemini/tmp/b66a0e73ba3248b69ee7d9bd68f105abe87819df2cd0d475d491906907852378/chats/session-2026-11-15T17-18-d7cf4007.jsonl": {
    "bytes": 17186,
-   "sha256": "920c04eff95e86877b7fc45000231d6255f0155ed0af20d73c777c8e533e2893"
+   "sha256": "fe65ccc5a536cc42cd902f689652dfa730da5e11a03cdbfa741b305c0cf6ae5b"
   },
   "homes/gemini/.gemini/tmp/b66a0e73ba3248b69ee7d9bd68f105abe87819df2cd0d475d491906907852378/chats/session-2026-11-25T17-58-b7f4e32d.json": {
    "bytes": 24273,
@@ -609,7 +609,7 @@
   },
   "homes/gemini/.gemini/tmp/c7ee4fdc7b4c8f0d85b1dc4ee828286787f4f24a5cda5326c69911e7f13872c1/chats/session-2026-11-13T16-59-268d1e23.jsonl": {
    "bytes": 22227,
-   "sha256": "330a4a9667c7f2c40f3c415e7dc1564167eb3534eaf61d5ef89525fcc1218250"
+   "sha256": "af3f4aa4268fc0b7f1a502cef9c2b9cb5719660803776c4d86791300075bf285"
   },
   "homes/gemini/.gemini/tmp/c7ee4fdc7b4c8f0d85b1dc4ee828286787f4f24a5cda5326c69911e7f13872c1/chats/session-2026-11-18T15-35-35f89f72.json": {
    "bytes": 18430,
@@ -689,15 +689,15 @@
   },
   "planted_secrets.jsonl": {
    "bytes": 55095,
-   "sha256": "6f61be571d1b006b7ec1afec261af80154284bdac62a8d149474c9e93b338f79"
+   "sha256": "c10594630daf962085b7ddde4c3bfce4cfbb6e24f220658105b84b679ab7c023"
   },
   "poison_tokens.jsonl": {
    "bytes": 7658,
-   "sha256": "57f7f14d25825014e1ca8b862589d1f28b4bd9d2c6255a5a9e003d288b17eb2b"
+   "sha256": "ffc05e2c765f169a50ba053326f93afee9c0e2b33161e8055a055cc59e2d03b9"
   },
   "sessions.jsonl": {
    "bytes": 33818,
-   "sha256": "dbac1833541397d8c10a9fbab936ad99c9ae9975c31fe161d65d7da8774a2302"
+   "sha256": "a6b5070304ff3f49e9b6e9d520537d90d25d115f7f770b7acd4e58241aaf2b31"
   }
  },
  "generator_version": "1.0.0",

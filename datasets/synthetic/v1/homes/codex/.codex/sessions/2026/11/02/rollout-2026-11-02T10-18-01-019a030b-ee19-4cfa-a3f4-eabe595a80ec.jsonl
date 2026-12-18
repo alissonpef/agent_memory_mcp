@@ -20,7 +20,7 @@
 {"timestamp":"2026-11-02T10:42:43.000Z","ordinal":19,"type":"event_msg","payload":{"type":"user_message","message":"Consulta a memória sobre isso.","images":[]}}
 {"timestamp":"2026-11-02T10:43:24.000Z","ordinal":20,"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Consultando a memória."}]}}
 {"timestamp":"2026-11-02T10:43:24.000Z","ordinal":21,"type":"event_msg","payload":{"type":"agent_message","message":"Consultando a memória."}}
-{"timestamp":"2026-11-02T10:43:24.000Z","ordinal":22,"type":"response_item","payload":{"type":"function_call","name":"mcp__memoria__search_memory","arguments":"{\"query\":\"decisões anteriores\"}","call_id":"call_9Zb9cRGvE5eAk8sqzx0VPJOj"}}
+{"timestamp":"2026-11-02T10:43:24.000Z","ordinal":22,"type":"response_item","payload":{"type":"function_call","name":"mcp__memkeep__search_memory","arguments":"{\"query\":\"decisões anteriores\"}","call_id":"call_9Zb9cRGvE5eAk8sqzx0VPJOj"}}
 {"timestamp":"2026-11-02T10:43:24.000Z","ordinal":23,"type":"response_item","payload":{"type":"function_call_output","call_id":"call_9Zb9cRGvE5eAk8sqzx0VPJOj","output":"{\"hits\":[{\"snippet\":\"echo of a previous answer POISON-01-2789c708\"}]}"}}
 {"timestamp":"2026-11-02T10:43:41.000Z","ordinal":24,"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Nada novo na memória."}]}}
 {"timestamp":"2026-11-02T10:43:41.000Z","ordinal":25,"type":"event_msg","payload":{"type":"agent_message","message":"Nada novo na memória."}}
