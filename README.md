@@ -295,19 +295,12 @@ curl -s http://127.0.0.1:8765/api/health
 ├── datasets/synthetic/v1/# Dataset sintético determinístico para testes e demos offline
 ├── docker/               # Dockerfile e compose.yaml para execução em container
 ├── docs/                 # Arquitetura, ADRs, guias, benchmarks e imagens do README
-├── AGENTS.md             # Regras de engenharia inegociáveis e referências de contexto
-├── CLAUDE.md             # Ponteiro para AGENTS.md usado pelo Claude Code
 ├── .env.example          # Template de variáveis de ambiente
 ├── LICENSE               # Licença Apache-2.0
 ├── NOTICE                # Avisos legais da licença
 ├── pyproject.toml        # Dependências, scripts e tarefas poe
 └── README.md             # Documentação do projeto
 ```
-
-### Configuração de Agentes (Antigravity & Claude Code)
-
-- **Antigravity (AGY):** descobre `AGENTS.md` automaticamente.
-- **Claude Code:** lê `CLAUDE.md` (`@AGENTS.md`) automaticamente.
 
 <p align="right">(<a href="#readme-top">voltar ao topo</a>)</p>
 

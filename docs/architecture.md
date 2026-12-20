@@ -48,4 +48,4 @@ eval/               Offline evaluation suites, synthetic dataset generator, exte
 
 ## Test Dataset Exception
 
-- `datasets/synthetic/v1/` is versioned at the repository root rather than `tests/fixtures/` so contract fixtures, `MANIFEST.json` byte-exact integrity checks (`assert_cloud_allowed`), and `docker/compose.yaml` demo mounts share a single canonical path. All tests run offline (`_no_network` fixture).
+- `datasets/synthetic/v1/` is versioned at the repository root rather than `tests/fixtures/` (see [ADR-0004](adr/0004-synthetic-dataset-root.md)) so contract fixtures, `MANIFEST.json` byte-exact integrity checks (`assert_cloud_allowed`), and `docker/compose.yaml` demo mounts share a single canonical path. All tests run offline (`_no_network` fixture).

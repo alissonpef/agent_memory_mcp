@@ -7,9 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Added `SECURITY.md` with private vulnerability reporting instructions.
+- Added `docs/adr/0004-synthetic-dataset-root.md` documenting the root `datasets/synthetic/v1/` exception.
+
 ### Changed
 - Standardized repository layout, tooling (`poethepoet`, `ruff`, `mypy --strict`, `vulture`, `deptry`, `pip-audit`), CI workflow, and documentation in English.
 - Regenerated `datasets/synthetic/v1/` with `memkeep` anti-echo tool prefixes to fix determinism and poison isolation checks.
+- Extracted `config_resource_dir` into `memkeep.config_resources` and moved `Services` type imports under `TYPE_CHECKING` to eliminate runtime import cycles.
+- Typed `FailoverBackend._run` against the `Backend` protocol in `stdio_shim.py` (removing 9 `# type: ignore` comments) and pinned `docker/Dockerfile` base/uv image versions.
+
+### Fixed
+- Anchored runtime ignore rules (`/models/`, `/data/`, etc.) in `.gitignore` so `src/memkeep/models/` is properly tracked by Git instead of ignored.
+- Documented `HF_HOME`, `HF_HUB_CACHE`, and `LOCALAPPDATA` in `.env.example`, and removed stale `AGENTS.md`/`CLAUDE.md` references from `README.md`.
 
 ## [0.1.0] - 2026-12-14
 
