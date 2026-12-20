@@ -83,9 +83,13 @@
       </td>
     </tr>
     <tr>
-      <td colspan="2" align="center">
-        <img src="docs/images/07-status.png" alt="Index health" width="60%" />
+      <td width="50%" align="center">
+        <img src="docs/images/07-status.png" alt="Index health" />
         <br /><sub><strong>Index health</strong> — Ingestion, embeddings, and offline status</sub>
+      </td>
+      <td width="50%" align="center">
+        <img src="docs/images/08-usage.png" alt="Token usage (synthetic demo data)" />
+        <br /><sub><strong>Token usage</strong> — Usage by period, repo, agent, and model (synthetic data)</sub>
       </td>
     </tr>
   </table>
@@ -140,6 +144,7 @@ Every coding agent stores session transcripts in its own format and directory. W
 - **Hybrid search:** combines lexical ranking (FTS5) + dense retrieval (Chroma) via RRF and an optional cross-encoder reranker, respecting active branches and superseded decisions.
 - **Deterministic handoff:** builds a structured summary with provenance (`<= 8,000` tokens) so another agent can pick up exactly where the previous one stopped.
 - **Decision log:** tracks active decisions, supersede chains with Mermaid diagrams, and a human-review queue for uncertain extractions.
+- **Token usage analytics (`/usage` & `GET /api/usage`):** tracks deduplicated per-call token consumption (fresh input, cache read/write, output, and reasoning) across Antigravity, Claude Code, and Codex, grouped by hour/day/week/month in local time and broken down by repository, agent, and model.
 - **Redaction and privacy by default:** detects and masks secrets with `gitleaks` rules, `detect-secrets`, and entropy analysis before writing to the database.
 - **Strict offline mode:** `--offline` activates `netguard`, blocking all non-loopback sockets.
 - **Portability:** `memkeep forget`, `memkeep export`, and `memkeep backup` (`VACUUM INTO`) for consistent deletion and backups.

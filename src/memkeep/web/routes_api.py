@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Body, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
@@ -93,6 +93,22 @@ def _register_core_routes(api: APIRouter, backend: Any) -> None:
     @api.get("/status", response_model=MemoryStatus)
     def status() -> MemoryStatus:
         return backend.status()  # type: ignore[no-any-return]
+
+    @api.get("/usage")
+    def usage(
+        granularity: Literal["hour", "day", "week", "month"] = "day",
+        repo_id: str | None = None,
+        agent: str | None = None,
+        model: str | None = None,
+        include_sidechains: bool = True,
+    ) -> dict[str, Any]:
+        return backend.token_usage(  # type: ignore[no-any-return]
+            granularity=granularity,
+            repo_id=repo_id or None,
+            agent=agent or None,
+            model=model or None,
+            include_sidechains=include_sidechains,
+        )
 
     @api.get("/search", response_model=SearchResponse)
     def search(request: Request) -> SearchResponse:

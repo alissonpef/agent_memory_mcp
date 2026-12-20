@@ -125,6 +125,37 @@ def _register_core_pages(ui: APIRouter, backend: Any, token: str, render: PageRe
             request, "status_fragment.html", status=backend.status(), ops=backend.ops_summary()
         )
 
+    @ui.get("/usage", response_class=HTMLResponse)
+    def usage_page(  # noqa: PLR0913, PLR0917  # FastAPI query parameters
+        request: Request,
+        granularity: Literal["hour", "day", "week", "month"] = "day",
+        repo: str = "",
+        agent: str = "",
+        model: str = "",
+        sidechains: str = "1",
+    ) -> HTMLResponse:
+        include_sidechains = sidechains != "0"
+        report = backend.token_usage(
+            granularity=granularity,
+            repo_id=repo or None,
+            agent=agent or None,
+            model=model or None,
+            include_sidechains=include_sidechains,
+        )
+        max_bucket = max((row["total_tokens"] for row in report["series"]), default=0)
+        return render(
+            request,
+            "usage.html",
+            report=report,
+            max_bucket=max_bucket,
+            repos=backend.repos(),
+            granularity=granularity,
+            repo=repo,
+            agent=agent,
+            model=model,
+            include_sidechains=include_sidechains,
+        )
+
     @ui.get("/ui/branches", response_class=HTMLResponse)
     def ui_branches(repo: str = "", branch: str = "") -> HTMLResponse:
         opts = ['<option value="">all branches</option>']

@@ -1,0 +1,233 @@
+{% extends "base.html" %}
+{% block title %}Usage · memkeep{% endblock %}
+{% block content %}
+<p class="eyebrow">Observability</p>
+<h1>Token usage</h1>
+<p class="page-intro">
+  Per-call token consumption deduplicated across local agent logs (Antigravity, Claude Code, and Codex),
+  grouped in your local timezone.
+</p>
+
+<form action="/usage" method="get" class="usage-filters">
+  <label class="field">
+    <span>Period</span>
+    <select name="granularity">
+      {% for key, label in [('hour', 'By hour (last 2d)'), ('day', 'By day (last 30d)'), ('week', 'By week (last 90d)'), ('month', 'By month (last 365d)')] %}
+      <option value="{{ key }}" {% if granularity == key %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label class="field">
+    <span>Repository</span>
+    <select name="repo">
+      <option value="">All repositories</option>
+      {% for r in repos %}
+      <option value="{{ r.repo_id }}" {% if repo == r.repo_id %}selected{% endif %}>{{ r.name }}</option>
+      {% endfor %}
+      <option value="__unassigned__" {% if repo == '__unassigned__' %}selected{% endif %}>Unassigned</option>
+    </select>
+  </label>
+  <label class="field">
+    <span>Agent</span>
+    <select name="agent">
+      <option value="">All agents</option>
+      {% for key, label in [('antigravity', 'Antigravity'), ('claude_code', 'Claude Code'), ('codex', 'Codex')] %}
+      <option value="{{ key }}" {% if agent == key %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label class="field">
+    <span>Model</span>
+    <select name="model">
+      <option value="">All models</option>
+      {% for m in report.models %}
+      <option value="{{ m.model }}" {% if model == m.model %}selected{% endif %}>{{ m.agent }} → {{ m.model }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label class="field">
+    <span>Subagents</span>
+    <select name="sidechains">
+      <option value="1" {% if include_sidechains %}selected{% endif %}>Include</option>
+      <option value="0" {% if not include_sidechains %}selected{% endif %}>Exclude</option>
+    </select>
+  </label>
+  <button type="submit">Apply</button>
+</form>
+
+{% if not report.has_any_data %}
+<div class="empty">
+  No token usage recorded yet. Trigger a rescan from <a href="/status">Index health</a> (or wait for the next ingest pass) to index existing agent logs.
+</div>
+{% else %}
+<section class="stats" aria-label="Token totals">
+  <div class="stat">
+    <span>Total tokens</span>
+    <strong>{{ "{:,}".format(report.totals.total_tokens) }}</strong>
+    <small class="muted">{{ "{:,}".format(report.totals.calls) }} calls</small>
+  </div>
+  <div class="stat">
+    <span>Fresh input</span>
+    <strong>{{ "{:,}".format(report.totals.input_tokens) }}</strong>
+  </div>
+  <div class="stat">
+    <span>Cache read / write</span>
+    <strong>{{ "{:,}".format(report.totals.cache_read_tokens) }}</strong>
+    <small class="muted">+{{ "{:,}".format(report.totals.cache_write_tokens) }} write</small>
+  </div>
+  <div class="stat">
+    <span>Output</span>
+    <strong>{{ "{:,}".format(report.totals.output_tokens) }}</strong>
+    {% if report.totals.reasoning_tokens %}<small class="muted">{{ "{:,}".format(report.totals.reasoning_tokens) }} reasoning</small>{% endif %}
+  </div>
+</section>
+
+<h2>Over time ({{ granularity }})</h2>
+{% if report.series %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Bucket</th>
+        <th class="num">Calls</th>
+        <th class="num">Input</th>
+        <th class="num">Cache read</th>
+        <th class="num">Cache write</th>
+        <th class="num">Output</th>
+        <th class="num">Total</th>
+        <th class="bar-col">Share</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in report.series %}
+      <tr>
+        <td><code>{{ row.bucket }}</code></td>
+        <td class="num">{{ "{:,}".format(row.calls) }}</td>
+        <td class="num">{{ "{:,}".format(row.input_tokens) }}</td>
+        <td class="num">{{ "{:,}".format(row.cache_read_tokens) }}</td>
+        <td class="num">{{ "{:,}".format(row.cache_write_tokens) }}</td>
+        <td class="num">{{ "{:,}".format(row.output_tokens) }}</td>
+        <td class="num"><strong>{{ "{:,}".format(row.total_tokens) }}</strong></td>
+        <td class="bar-col">
+          <div class="usage-bar-track" aria-hidden="true">
+            <span class="usage-bar-fill" style="width: {{ (row.total_tokens * 100 / max_bucket) | round(1) if max_bucket else 0 }}%"></span>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty">No usage events match the current filters.</div>
+{% endif %}
+
+<h2>By repository</h2>
+{% if report.by_repo %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Repository</th>
+        <th class="num">Calls</th>
+        <th class="num">Input</th>
+        <th class="num">Cache read</th>
+        <th class="num">Cache write</th>
+        <th class="num">Output</th>
+        <th class="num">Total</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in report.by_repo %}
+      <tr>
+        <td><a href="/usage?granularity={{ granularity }}&amp;repo={{ row.repo_id | urlencode }}&amp;agent={{ agent | urlencode }}&amp;sidechains={{ '1' if include_sidechains else '0' }}">{{ row.repo_name }}</a></td>
+        <td class="num">{{ "{:,}".format(row.calls) }}</td>
+        <td class="num">{{ "{:,}".format(row.input_tokens) }}</td>
+        <td class="num">{{ "{:,}".format(row.cache_read_tokens) }}</td>
+        <td class="num">{{ "{:,}".format(row.cache_write_tokens) }}</td>
+        <td class="num">{{ "{:,}".format(row.output_tokens) }}</td>
+        <td class="num"><strong>{{ "{:,}".format(row.total_tokens) }}</strong></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty">No repository usage in this window.</div>
+{% endif %}
+
+<h2>By agent</h2>
+{% if report.by_agent %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Agent</th>
+        <th class="num">Calls</th>
+        <th class="num">Input</th>
+        <th class="num">Cache read</th>
+        <th class="num">Cache write</th>
+        <th class="num">Output</th>
+        <th class="num">Reasoning</th>
+        <th class="num">Total</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in report.by_agent %}
+      <tr>
+        <td><a href="/usage?granularity={{ granularity }}&amp;repo={{ repo | urlencode }}&amp;agent={{ row.agent | urlencode }}&amp;sidechains={{ '1' if include_sidechains else '0' }}">{{ row.agent }}</a></td>
+        <td class="num">{{ "{:,}".format(row.calls) }}</td>
+        <td class="num">{{ "{:,}".format(row.input_tokens) }}</td>
+        <td class="num">{{ "{:,}".format(row.cache_read_tokens) }}</td>
+        <td class="num">{{ "{:,}".format(row.cache_write_tokens) }}</td>
+        <td class="num">{{ "{:,}".format(row.output_tokens) }}</td>
+        <td class="num">{{ "{:,}".format(row.reasoning_tokens) }}</td>
+        <td class="num"><strong>{{ "{:,}".format(row.total_tokens) }}</strong></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty">No agent usage in this window.</div>
+{% endif %}
+
+<h2>By agent and model</h2>
+{% if report.by_model %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Agent</th>
+        <th>Model</th>
+        <th class="num">Calls</th>
+        <th class="num">Input</th>
+        <th class="num">Cache read</th>
+        <th class="num">Cache write</th>
+        <th class="num">Output</th>
+        <th class="num">Reasoning</th>
+        <th class="num">Total</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in report.by_model %}
+      <tr>
+        <td><span class="chip">{{ row.agent }}</span></td>
+        <td><a href="/usage?granularity={{ granularity }}&amp;repo={{ repo | urlencode }}&amp;agent={{ row.agent | urlencode }}&amp;model={{ row.model | urlencode }}&amp;sidechains={{ '1' if include_sidechains else '0' }}"><code>{{ row.model }}</code></a></td>
+        <td class="num">{{ "{:,}".format(row.calls) }}</td>
+        <td class="num">{{ "{:,}".format(row.input_tokens) }}</td>
+        <td class="num">{{ "{:,}".format(row.cache_read_tokens) }}</td>
+        <td class="num">{{ "{:,}".format(row.cache_write_tokens) }}</td>
+        <td class="num">{{ "{:,}".format(row.output_tokens) }}</td>
+        <td class="num">{{ "{:,}".format(row.reasoning_tokens) }}</td>
+        <td class="num"><strong>{{ "{:,}".format(row.total_tokens) }}</strong></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty">No model usage in this window.</div>
+{% endif %}
+{% endif %}
+{% endblock %}

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Memkeep{% endblock %}</title>
   <script src="/static/theme.js?v=1"></script>
-  <link rel="stylesheet" href="/static/app.css?v=9">
+  <link rel="stylesheet" href="/static/app.css?v=10">
   <script src="/static/htmx.min.js" defer></script>
   <script src="/static/app.js?v=6" defer></script>
 </head>
@@ -16,7 +16,7 @@
       <a class="brand" href="/" aria-label="Memkeep, home"><span class="brand-mark" aria-hidden="true">m<span>.</span></span><span>memkeep<small>Working memory</small></span></a>
       <nav aria-label="Primary navigation">
         <span class="nav-label">EXPLORE</span>
-        {% for href, label in [('/', 'Overview'), ('/search', 'Search'), ('/sessions', 'Sessions'), ('/decisions', 'Decisions'), ('/review', 'Review')] %}
+        {% for href, label in [('/', 'Overview'), ('/search', 'Search'), ('/sessions', 'Sessions'), ('/decisions', 'Decisions'), ('/review', 'Review'), ('/usage', 'Usage')] %}
         <a href="{{ href }}" {% if request.url.path == href or (href != '/' and request.url.path.startswith(href ~ '/')) %}class="active" aria-current="page"{% endif %}>{{ label }}</a>
         {% endfor %}
         <span class="nav-label nav-label-secondary">MANAGE</span>

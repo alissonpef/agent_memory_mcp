@@ -36,17 +36,19 @@ from memkeep.parsers.base import (
     ParseWarning,
     RawMessage,
     RawSession,
+    RawTokenUsage,
     RawToolCall,
     SourceFile,
     as_dict,
     as_str,
+    non_neg_int,
     opt_str,
 )
 from memkeep.parsers.discovery import discover_antigravity
 from memkeep.parsers.jsonl_reader import read_jsonl
 from memkeep.timeutil import parse_ts
 
-PARSER_VERSION = "1.0.0"
+PARSER_VERSION = "1.1.0"
 FORMAT = "agy-transcript-jsonl"
 SUMMARIES_DB = "conversation_summaries.db"
 META_TYPES = {"EPHEMERAL_MESSAGE", "SYSTEM_MESSAGE", "CHECKPOINT"}
@@ -263,6 +265,7 @@ class AntigravityParser:
             is_sidechain=bool(summary and summary.parent),
         )
         msgs: list[RawMessage] = []
+        usages: list[RawTokenUsage] = []
         pending: deque[tuple[str, RawToolCall]] = deque()
         prev_id: str | None = None
         for ln in lines:
@@ -271,6 +274,9 @@ class AntigravityParser:
             )
             if msg is not None:
                 msgs.append(msg)
+            usage = self._token_usage(native, sess.is_sidechain, ln, fallback)
+            if usage is not None:
+                usages.append(usage)
         if (
             summary
             and summary.last_modified
@@ -280,9 +286,38 @@ class AntigravityParser:
         yield ParsedBatch(
             sessions=[sess],
             messages=msgs,
+            token_usage=usages,
             new_cursor=state.new_cursor.model_copy(update={"parser_version": PARSER_VERSION}),
             full_reparse=True,
             warnings=[*state.warnings, *warnings],
             bytes_read=state.bytes_read,
             authoritative=True,
+        )
+
+    @staticmethod
+    def _token_usage(
+        native: str, is_sidechain: bool, ln: Any, fallback: datetime
+    ) -> RawTokenUsage | None:
+        rec = ln.obj
+        if rec is None or as_str(rec.get("type")) != "PLANNER_RESPONSE":
+            return None
+        step = rec.get("step_index")
+        if not isinstance(step, int):
+            return None
+        inp = non_neg_int(rec.get("input_tokens"))
+        cr = non_neg_int(rec.get("cache_read_tokens"))
+        out = non_neg_int(rec.get("output_tokens"))
+        if not (inp or cr or out):
+            return None
+        return RawTokenUsage(
+            native_id=f"step-{step}",
+            session_native_id=native,
+            ts=parse_ts(rec.get("created_at")) or fallback,
+            model=opt_str(rec.get("model")),
+            is_sidechain=is_sidechain,
+            input_tokens=inp,
+            cache_read_tokens=cr,
+            output_tokens=out,
+            source_line=ln.line_no,
+            source_offset=ln.offset,
         )

@@ -27,6 +27,7 @@ from memkeep.store.repo_sql import SESSION_COLUMNS as _SESSION_COLUMNS
 from memkeep.store.repo_sql import UPSERT_MESSAGES_SQL as _UPSERT_MESSAGES_SQL
 from memkeep.store.repo_sql import UPSERT_SESSION_SQL as _UPSERT_SESSION_SQL
 from memkeep.store.repo_sql import row_to_repo as _repo
+from memkeep.store.usage import delete_token_usage_from_file, upsert_token_usage
 from memkeep.timeutil import to_iso, utcnow
 
 __all__ = [
@@ -278,6 +279,10 @@ class Store:
 
     def delete_messages_from_file(self, file_id: int) -> None:
         self.db.execute("DELETE FROM messages WHERE source_file_id = ?", (file_id,))
+        delete_token_usage_from_file(self.db, file_id)
+
+    def upsert_token_usage(self, rows: Sequence[dict[str, Any]]) -> None:
+        upsert_token_usage(self.db, rows)
 
     def set_active(self, ids: Iterable[str], active: bool) -> None:
         self.db.executemany(

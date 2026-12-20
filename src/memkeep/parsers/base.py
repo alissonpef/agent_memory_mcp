@@ -115,11 +115,30 @@ class BranchControl:
 
 
 @dataclass
+class RawTokenUsage:
+    """One model-call token usage event reported by an agent log."""
+
+    native_id: str
+    session_native_id: str
+    ts: datetime
+    model: str | None = None
+    is_sidechain: bool = False
+    input_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    output_tokens: int = 0
+    reasoning_tokens: int = 0
+    source_line: int | None = None
+    source_offset: int | None = None
+
+
+@dataclass
 class ParsedBatch:
     sessions: list[RawSession]
     messages: list[RawMessage]
     new_cursor: IngestCursor
     full_reparse: bool
+    token_usage: list[RawTokenUsage] = field(default_factory=list)
     controls: list[BranchControl] = field(default_factory=list)
     warnings: list[ParseWarning] = field(default_factory=list)
     bytes_read: int = 0
@@ -159,3 +178,8 @@ def as_str(value: object, default: str = "") -> str:
 
 def opt_str(value: object) -> str | None:
     return value if isinstance(value, str) else None
+
+
+def non_neg_int(value: object) -> int:
+    """Integer >= 0 (booleans rejected), else ``0``."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0

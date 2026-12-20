@@ -83,9 +83,13 @@
       </td>
     </tr>
     <tr>
-      <td colspan="2" align="center">
-        <img src="docs/images/07-status.png" alt="Saúde do índice" width="60%" />
+      <td width="50%" align="center">
+        <img src="docs/images/07-status.png" alt="Saúde do índice" />
         <br /><sub><strong>Saúde do índice</strong> — Ingestão, embeddings e status offline</sub>
+      </td>
+      <td width="50%" align="center">
+        <img src="docs/images/08-usage.png" alt="Uso de tokens (dados sintéticos)" />
+        <br /><sub><strong>Uso de tokens</strong> — Consumo por período, repo, agente e modelo (dados sintéticos)</sub>
       </td>
     </tr>
   </table>
@@ -140,6 +144,7 @@ O `memkeep` lê essas transcrições de forma incremental, **redige segredos ant
 - **Busca híbrida:** combina ranking lexical (FTS5) + busca densa (Chroma) via RRF e reranker opcional cross-encoder, respeitando branches ativas e decisões substituídas.
 - **Handoff determinístico:** gera um resumo estruturado com proveniência (`<= 8.000` tokens) para outro agente continuar o trabalho exatamente de onde parou.
 - **Registro de decisões:** acompanha decisões ativas, cadeias de substituição com diagramas Mermaid e fila de revisão humana para extrações incertas.
+- **Métricas de uso de tokens (`/usage` e `GET /api/usage`):** acompanha o consumo deduplicado por chamada (input novo, leitura/escrita de cache, output e reasoning) em Antigravity, Claude Code e Codex, agrupado por hora/dia/semana/mês no fuso local e detalhado por repositório, agente e modelo.
 - **Redação e privacidade por padrão:** detecta e mascara segredos com regras `gitleaks`, `detect-secrets` e análise de entropia antes de gravar no banco.
 - **Modo offline estrito:** a flag `--offline` ativa o `netguard`, bloqueando sockets não-loopback.
 - **Portabilidade:** comandos `memkeep forget`, `memkeep export` e `memkeep backup` (`VACUUM INTO`) para exclusão e backup consistentes.

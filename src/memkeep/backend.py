@@ -54,6 +54,7 @@ from memkeep.models.tools import (
 from memkeep.parsers.registry import parser_versions
 from memkeep.search.service import SearchRuntime, SearchService, resolve_branch, resolve_repo
 from memkeep.services import Services
+from memkeep.store.usage import Granularity, UsageQuery, query_usage_report
 from memkeep.timeutil import parse_ts, to_iso, utcnow
 
 __all__ = ["LocalBackend", "new_id", "session_summary"]
@@ -428,3 +429,24 @@ class LocalBackend:
         """Delete a session or a whole repo and tombstone it so it is never re-ingested."""
         self._writable()
         return forget_target(self.svc, session_id=session_id, repo=repo)
+
+    def token_usage(
+        self,
+        *,
+        granularity: Granularity = "day",
+        repo_id: str | None = None,
+        agent: str | None = None,
+        model: str | None = None,
+        include_sidechains: bool = True,
+    ) -> dict[str, Any]:
+        """Aggregate per-call token usage by time bucket, repo, agent, and model."""
+        return query_usage_report(
+            self.svc.db,
+            UsageQuery(
+                granularity=granularity,
+                repo_id=repo_id,
+                agent=agent,
+                model=model,
+                include_sidechains=include_sidechains,
+            ),
+        )

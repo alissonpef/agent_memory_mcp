@@ -22,17 +22,19 @@ from memkeep.parsers.base import (
     ParsedBatch,
     RawMessage,
     RawSession,
+    RawTokenUsage,
     RawToolCall,
     SourceFile,
     as_dict,
     as_str,
+    non_neg_int,
     opt_str,
 )
 from memkeep.parsers.discovery import discover_codex
 from memkeep.parsers.jsonl_reader import JsonlLine, read_jsonl, with_retry
 from memkeep.timeutil import parse_ts
 
-PARSER_VERSION = "1.0.0"
+PARSER_VERSION = "1.1.0"
 FORMAT = "codex-rollout"
 BATCH_LINES = 2000
 USER_EVENT_MIN_VERSION = (0, 118)
@@ -137,7 +139,7 @@ class CodexParser:
         fork_k = meta.get("forked_from_ordinal_exclusive")
         fork_k = fork_k if isinstance(fork_k, int) and meta.get("forked_from_id") else None
         state, lines = read_jsonl(src.path, cursor)
-        ctx = {"model": None, "cwd": meta.get("cwd")}
+        ctx: dict[str, Any] = {"model": None, "cwd": meta.get("cwd"), "last_total": None}
         pending: list[JsonlLine] = []
         first = True
         for ln in lines:
@@ -216,6 +218,8 @@ class CodexParser:
             if isinstance(payload.get("cwd"), str):
                 spec.ctx["cwd"] = payload["cwd"]
             return None
+        if typ == "event_msg" and ptype == "token_count":
+            return None
         if typ == "event_msg" and ptype == "thread_rolled_back":
             n = payload.get("num_turns")
             controls.append(
@@ -238,15 +242,78 @@ class CodexParser:
         }
         return self._item(typ, ptype, payload, base, spec.user_from_event)
 
+    @staticmethod
+    def _usage_counts(
+        last: dict[str, Any], total: dict[str, Any], prev_total: dict[str, Any] | None
+    ) -> tuple[int, int, int, int, int]:
+        keys = (
+            "input_tokens",
+            "cached_input_tokens",
+            "cache_write_input_tokens",
+            "output_tokens",
+            "reasoning_output_tokens",
+        )
+        if last:
+            raw_in, cr, cw, out, reasoning = (non_neg_int(last.get(k)) for k in keys)
+        elif prev_total:
+            raw_in, cr, cw, out, reasoning = (
+                max(0, non_neg_int(total.get(k)) - non_neg_int(prev_total.get(k))) for k in keys
+            )
+        else:
+            raw_in, cr, cw, out, reasoning = (non_neg_int(total.get(k)) for k in keys)
+        return max(0, raw_in - cr - cw), cr, cw, out, reasoning
+
+    @classmethod
+    def _token_usage(
+        cls, ln: JsonlLine, spec: _CodexBatchSpec, fallback: datetime
+    ) -> RawTokenUsage | None:
+        obj = ln.obj
+        payload = as_dict(obj.get("payload")) if obj and obj.get("type") == "event_msg" else {}
+        info = as_dict(payload.get("info")) if payload.get("type") == "token_count" else {}
+        if not info or obj is None:
+            return None
+        total = as_dict(info.get("total_token_usage"))
+        prev_total = spec.ctx.get("last_total")
+        if total and total == prev_total:
+            return None  # Codex occasionally emits duplicate consecutive token_count snapshots
+        last = as_dict(info.get("last_token_usage"))
+        if total:
+            spec.ctx["last_total"] = dict(total)
+        if not last and not total:
+            return None
+        inp, cr, cw, out, reasoning = cls._usage_counts(last, total, prev_total)
+        if not (inp or cr or cw or out or reasoning):
+            return None
+        raw_ordinal = obj.get("ordinal")
+        ordinal: int = raw_ordinal if isinstance(raw_ordinal, int) else ln.line_no - 1
+        return RawTokenUsage(
+            native_id=f"tok-{ordinal}",
+            session_native_id=spec.native,
+            ts=parse_ts(obj.get("timestamp")) or fallback,
+            model=opt_str(spec.ctx.get("model")),
+            input_tokens=inp,
+            cache_read_tokens=cr,
+            cache_write_tokens=cw,
+            output_tokens=out,
+            reasoning_tokens=reasoning,
+            source_line=ln.line_no,
+            source_offset=ordinal,
+        )
+
     def _batch(self, spec: _CodexBatchSpec) -> ParsedBatch:
         sess = self._session(spec.native, spec.meta, spec.fork_k)
         msgs: list[RawMessage] = []
+        usages: list[RawTokenUsage] = []
         controls: list[BranchControl] = []
         fallback = datetime.fromtimestamp(spec.src.mtime_ns / 1e9, UTC)
         for ln in spec.lines:
             msg = self._process_line(ln, spec, sess, fallback, controls)
             if msg is not None:
                 msgs.append(msg)
+            else:
+                usage = self._token_usage(ln, spec, fallback)
+                if usage is not None:
+                    usages.append(usage)
         state = spec.state
         cursor = (
             state.new_cursor.model_copy(update={"parser_version": PARSER_VERSION})
@@ -257,6 +324,7 @@ class CodexParser:
         return ParsedBatch(
             sessions=[sess],
             messages=msgs,
+            token_usage=usages,
             new_cursor=cursor or IngestCursor(parser_version=PARSER_VERSION),
             full_reparse=state.full_reparse and spec.first,
             controls=controls,

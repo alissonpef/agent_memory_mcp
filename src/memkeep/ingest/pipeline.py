@@ -36,6 +36,7 @@ from memkeep.parsers.base import (
     ParsedBatch,
     RawMessage,
     RawSession,
+    RawTokenUsage,
     SourceFile,
 )
 from memkeep.parsers.gemini_cli import gemini_unchanged
@@ -259,6 +260,10 @@ class IngestPipeline:
         rows, events = self._message_rows(ctx, msgs)
         self.store.upsert_messages(rows)
         self.store.insert_redaction_events(events)
+        usage_rows = self._token_usage_rows(
+            ctx, [u for u in batch.token_usage if u.session_native_id in sessions]
+        )
+        self.store.upsert_token_usage(usage_rows)
         ctx.seen.update(r["message_id"] for r in rows)
         ctx.touched.update(r["session_id"] for r in rows)
         ctx.touched.update(sessions.values())
@@ -437,6 +442,31 @@ class IngestPipeline:
                 }
             )
         return rows, events
+
+    @staticmethod
+    def _token_usage_rows(ctx: _FileCtx, usages: list[RawTokenUsage]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for u in usages:
+            sid = make_session_id(ctx.agent, u.session_native_id)
+            out.append(
+                {
+                    "usage_id": f"{sid}::{u.native_id}",
+                    "session_id": sid,
+                    "agent": ctx.agent.value,
+                    "model": u.model,
+                    "ts": to_iso(u.ts),
+                    "is_sidechain": int(u.is_sidechain),
+                    "input_tokens": u.input_tokens,
+                    "cache_read_tokens": u.cache_read_tokens,
+                    "cache_write_tokens": u.cache_write_tokens,
+                    "output_tokens": u.output_tokens,
+                    "reasoning_tokens": u.reasoning_tokens,
+                    "source_file_id": ctx.file_id,
+                    "source_line": u.source_line,
+                    "source_offset": u.source_offset,
+                }
+            )
+        return out
 
     def _post_process(self, ctx: _FileCtx) -> None:
         if ctx.prev_ids is not None:

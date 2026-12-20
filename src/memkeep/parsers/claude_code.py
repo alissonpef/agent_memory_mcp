@@ -21,16 +21,18 @@ from memkeep.parsers.base import (
     ParsedBatch,
     RawMessage,
     RawSession,
+    RawTokenUsage,
     RawToolCall,
     SourceFile,
     as_dict,
+    non_neg_int,
     opt_str,
 )
 from memkeep.parsers.discovery import discover_claude
 from memkeep.parsers.jsonl_reader import JsonlLine, read_jsonl
 from memkeep.timeutil import parse_ts
 
-PARSER_VERSION = "1.0.0"
+PARSER_VERSION = "1.1.0"
 FORMAT = "claude-jsonl"
 BATCH_LINES = 2000
 _EXIT_RE = re.compile(r"^\s*Exit code[: ]+(-?\d+)", re.IGNORECASE)
@@ -125,64 +127,102 @@ class ClaudeCodeParser:
 
     # ------------------------------------------------------------------------------------
     def _batch(self, spec: _BatchSpec) -> ParsedBatch:
-        native, parent, lines, state, fallback, first, final = (
-            spec.native,
-            spec.parent,
-            spec.lines,
-            spec.state,
-            spec.fallback,
-            spec.first,
-            spec.final,
-        )
         sess = RawSession(
-            native_session_id=native,
+            native_session_id=spec.native,
             agent=self.agent,
             format_version=FORMAT,
-            parent_native_session_id=parent,
-            is_sidechain=parent is not None,
+            parent_native_session_id=spec.parent,
+            is_sidechain=spec.parent is not None,
         )
         msgs: list[RawMessage] = []
+        usages: list[RawTokenUsage] = []
         controls: list[BranchControl] = []
         titles: dict[str, str] = {}
-        last_ts = fallback
-        for ln in lines:
-            obj = ln.obj
-            if obj is None:
-                continue
-            t = obj.get("type")
-            if t == "last-prompt":
-                if isinstance(obj.get("leafUuid"), str):
-                    controls.append(BranchControl(kind="set_leaf", native_id=obj["leafUuid"]))
-                continue
-            if t == "ai-title" and isinstance(obj.get("aiTitle"), str):
-                titles["ai"] = obj["aiTitle"]
-                continue
-            if t == "custom-title" and isinstance(obj.get("customTitle"), str):
-                titles["custom"] = obj["customTitle"]
-                continue
-            uuid = obj.get("uuid")
-            if not isinstance(uuid, str):
-                continue  # api-request*, mode, file-history-*, ...: never persisted
-            ts = _ts(obj, last_ts)
-            last_ts = ts
-            self._session_fields(sess, obj, ts)
-            msgs.append(self._message(native, obj, ts, ln))
+        last_ts = spec.fallback
+        for ln in spec.lines:
+            last_ts = self._handle_line(spec, sess, ln, last_ts, (msgs, usages, controls, titles))
         if "custom" in titles or "ai" in titles:
             sess.title = titles.get("custom") or titles.get("ai")
         cursor = (
-            state.new_cursor.model_copy(update={"parser_version": PARSER_VERSION})
-            if final
+            spec.state.new_cursor.model_copy(update={"parser_version": PARSER_VERSION})
+            if spec.final
             else None
         )
         return ParsedBatch(
             sessions=[sess],
             messages=msgs,
+            token_usage=usages,
             new_cursor=cursor or IngestCursor(parser_version=PARSER_VERSION),
-            full_reparse=state.full_reparse and first,
+            full_reparse=spec.state.full_reparse and spec.first,
             controls=controls,
-            warnings=list(state.warnings) if final else [],
-            bytes_read=state.bytes_read if final else 0,
-            final=final,
+            warnings=list(spec.state.warnings) if spec.final else [],
+            bytes_read=spec.state.bytes_read if spec.final else 0,
+            final=spec.final,
+        )
+
+    def _handle_line(  # internal batch accumulator
+        self,
+        spec: _BatchSpec,
+        sess: RawSession,
+        ln: JsonlLine,
+        last_ts: datetime,
+        out: tuple[list[RawMessage], list[RawTokenUsage], list[BranchControl], dict[str, str]],
+    ) -> datetime:
+        obj = ln.obj
+        if obj is None:
+            return last_ts
+        msgs, usages, controls, titles = out
+        t = obj.get("type")
+        if t == "last-prompt":
+            if isinstance(obj.get("leafUuid"), str):
+                controls.append(BranchControl(kind="set_leaf", native_id=obj["leafUuid"]))
+            return last_ts
+        if t == "ai-title" and isinstance(obj.get("aiTitle"), str):
+            titles["ai"] = obj["aiTitle"]
+            return last_ts
+        if t == "custom-title" and isinstance(obj.get("customTitle"), str):
+            titles["custom"] = obj["customTitle"]
+            return last_ts
+        if not isinstance(obj.get("uuid"), str):
+            return last_ts  # api-request*, mode, file-history-*, ...: never persisted
+        ts = _ts(obj, last_ts)
+        self._session_fields(sess, obj, ts)
+        msgs.append(self._message(spec.native, obj, ts, ln))
+        usage = self._token_usage(spec.native, spec.parent is not None, obj, ts, ln)
+        if usage is not None:
+            usages.append(usage)
+        return ts
+
+    @staticmethod
+    def _token_usage(
+        native: str, is_subagent: bool, obj: dict[str, Any], ts: datetime, ln: JsonlLine
+    ) -> RawTokenUsage | None:
+        if obj.get("type") != "assistant":
+            return None
+        msg = as_dict(obj.get("message"))
+        raw = as_dict(msg.get("usage"))
+        if not raw:
+            return None
+        inp = non_neg_int(raw.get("input_tokens"))
+        cr = non_neg_int(raw.get("cache_read_input_tokens"))
+        cw = non_neg_int(raw.get("cache_creation_input_tokens"))
+        out = non_neg_int(raw.get("output_tokens"))
+        if not (inp or cr or cw or out):
+            return None
+        # Deduplicate streaming/content-block chunks by Claude's message.id.
+        key = opt_str(msg.get("id")) or str(obj["uuid"])
+        return RawTokenUsage(
+            native_id=f"msg-{key}",
+            session_native_id=native,
+            ts=ts,
+            model=opt_str(msg.get("model")),
+            is_sidechain=is_subagent or bool(obj.get("isSidechain")),
+            input_tokens=inp,
+            cache_read_tokens=cr,
+            cache_write_tokens=cw,
+            output_tokens=out,
+            source_line=ln.line_no,
+            source_offset=ln.offset,
         )
 
     @staticmethod
