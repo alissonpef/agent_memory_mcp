@@ -49,7 +49,7 @@ class ErrorShield:
             await self.app(scope, receive, tracking_send)
         except Exception as exc:  # noqa: BLE001  # catch-all boundary prevents transcript leakage in 500s
             # Omit traceback/message so transcript snippets never reach logs (D-028).
-            log.error("internal error %s at %s", type(exc).__name__, safe_frames(exc))  # noqa: TRY400
+            log.error("internal error %s at %s", type(exc).__name__, safe_frames(exc))  # noqa: TRY400  # omit traceback content
             if not started:
                 body = JSONResponse(
                     {"code": "INTERNAL", "message": type(exc).__name__, "candidates": []}, 500

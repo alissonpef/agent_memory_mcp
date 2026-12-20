@@ -13,17 +13,19 @@ import json
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from langgraph.types import Command
 
 from memkeep.consolidate.graph import ConsolidationGraph
-from memkeep.daemon import Services
 from memkeep.llm.gateway import LlmCallError, LlmGateway
 from memkeep.llm.policy import PolicyBlockedError
 from memkeep.llm.ratelimit import RateLimitedError
 from memkeep.models.tools import MemkeepToolError
 from memkeep.timeutil import to_iso, utcnow
+
+if TYPE_CHECKING:
+    from memkeep.services import Services
 
 RECURSION_LIMIT = 2000
 

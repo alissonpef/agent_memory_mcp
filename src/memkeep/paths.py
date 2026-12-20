@@ -12,6 +12,7 @@ from urllib.parse import unquote, urlparse
 
 import platformdirs
 
+from memkeep.config_resources import config_resource_dir  # noqa: F401  # re-exported for callers
 from memkeep.models.canonical import Agent
 
 APP_NAME = "memkeep"
@@ -182,13 +183,3 @@ def is_inside_onedrive(path: Path, env: Mapping[str, str] | None = None) -> bool
             if norm == r or norm.startswith(r + "/"):
                 return True
     return False
-
-
-def config_resource_dir() -> Path:
-    """Directory with packaged configs (wheel) or the repo's ``configs/`` (editable install)."""
-    pkg = Path(__file__).resolve().parent
-    packaged = pkg / "_configs"
-    if packaged.is_dir():
-        return packaged
-    repo = pkg.parent.parent / "configs"
-    return repo

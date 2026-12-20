@@ -139,7 +139,7 @@ async def _call[R](fn: Callable[[], R]) -> R:
     except ValidationError as exc:
         raise tool_error(MemkeepToolError("INVALID_ARGUMENT", _short(exc))) from None
     except Exception as exc:  # noqa: BLE001  # never let SDK log a traceback whose message may quote content
-        log.error("tool failed: %s at %s", type(exc).__name__, safe_frames(exc))  # noqa: TRY400
+        log.error("tool failed: %s at %s", type(exc).__name__, safe_frames(exc))  # noqa: TRY400  # omit traceback content
         raise tool_error(MemkeepToolError("INTERNAL", type(exc).__name__)) from None
 
 

@@ -19,7 +19,7 @@ import re
 import sqlite3
 from collections.abc import Hashable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
@@ -53,7 +53,6 @@ from memkeep.consolidate.state import (
 )
 from memkeep.consolidate.state import bump_stat as _bump
 from memkeep.consolidate.state import with_stat as _with
-from memkeep.daemon import Services
 from memkeep.llm.gateway import CallTarget, LlmGateway
 from memkeep.models.decisions import (
     TOPIC_PATTERN,
@@ -65,6 +64,9 @@ from memkeep.models.decisions import (
 from memkeep.search.lexical import DecisionFilter, search_decisions
 from memkeep.store.db import RowLike
 from memkeep.timeutil import to_iso, utcnow
+
+if TYPE_CHECKING:
+    from memkeep.services import Services
 
 
 class ConsolidationGraph:

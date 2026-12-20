@@ -142,7 +142,7 @@ class Services:
         with self._init_lock:
             if self._consolidator is None:
                 # Lazy import: LangGraph is an optional extra ("llm").
-                from memkeep.consolidate.runner import Consolidator  # noqa: PLC0415
+                from memkeep.consolidate.runner import Consolidator  # noqa: PLC0415  # optional [llm] extra
 
                 self._consolidator = Consolidator(self, self.gateway)
             return self._consolidator

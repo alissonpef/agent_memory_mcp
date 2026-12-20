@@ -12,7 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from memkeep.paths import config_resource_dir
+from memkeep.config_resources import config_resource_dir
 
 
 @dataclass(frozen=True)
