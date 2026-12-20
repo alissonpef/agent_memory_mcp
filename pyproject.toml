@@ -9,6 +9,7 @@ requires-python = ">=3.12,<3.13"
 authors = [{ name = "alissonpef" }]
 dependencies = [
     "pydantic>=2.9,<3",
+    "pydantic-core>=2.23,<3",
     "pydantic-settings>=2.6,<3",
     "typer>=0.15,<1",
     "platformdirs>=4.3,<5",
@@ -112,7 +113,7 @@ eval = "memkeep eval all --dataset datasets/synthetic/v1 --profile smoke --embed
 line-length = 100
 target-version = "py312"
 src = ["src", "tests"]
-extend-exclude = ["datasets", ".tmp", ".local", "*.md"]
+extend-exclude = ["datasets", ".tmp", ".local"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "C90", "PL", "ARG", "PTH", "S", "T20", "ERA", "BLE", "TRY"]

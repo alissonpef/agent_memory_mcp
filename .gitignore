@@ -24,17 +24,17 @@ coverage.xml
 !.env.example
 
 # Data and runtime outputs
-data/
-models/
-artifacts/
-runs/
-mlruns/
-mlruns.db
-mlartifacts/
-logs/
-.local/
-.tmp/
-.deepeval/
+/data/
+/models/
+/artifacts/
+/runs/
+/mlruns/
+/mlruns.db
+/mlartifacts/
+/logs/
+/.local/
+/.tmp/
+/.deepeval/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
