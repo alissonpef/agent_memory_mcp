@@ -75,7 +75,7 @@ def test_connection_error_becomes_failover() -> None:
             return "degraded-answer"
 
     fb = FailoverBackend(_backend(httpx.MockTransport(handle)), Fallback)
-    assert fb._run("status") == "degraded-answer"
+    assert fb.status() == "degraded-answer"
     assert fb.primary is None  # sticks to degraded mode afterwards
 
 
