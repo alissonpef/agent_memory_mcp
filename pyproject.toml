@@ -11,12 +11,12 @@ dependencies = [
     "pydantic>=2.9,<3",
     "pydantic-core>=2.23,<3",
     "pydantic-settings>=2.6,<3",
-    "typer>=0.15,<1",
-    "platformdirs>=4.3,<5",
-    "filelock>=3.16,<5",
+    "typer>=0.29.4,<1",
+    "platformdirs>=4.15.1,<5",
+    "filelock>=4.6.1,<5",
     "watchdog>=5,<8",
-    "fastapi>=0.115,<1",
-    "uvicorn>=0.32,<1",
+    "fastapi>=0.168.2,<1",
+    "uvicorn>=0.58.0,<1",
     "jinja2>=3.1,<4",
     "httpx>=0.28,<1",
     "anyio>=4",
@@ -35,31 +35,31 @@ Repository = "https://github.com/alissonpef/agent_memory_mcp"
 [project.optional-dependencies]
 ml = [
     "sentence-transformers>=3.3",
-    "torch>=2.4",
+    "torch>=2.16.0",
     "huggingface-hub>=0.26",
 ]
 llm = [
-    "langgraph>=1.3,<2",
+    "langgraph>=1.3.4,<2",
     "langgraph-checkpoint-sqlite>=2",
-    "langchain-core>=0.3",
+    "langchain-core>=1.9.5",
     "langchain-ollama>=0.3",
     "langchain-google-genai>=2",
 ]
 eval = [
-    "mlflow>=3,<4",
+    "mlflow>=3.18.2,<4",
     "ragas>=0.4,<0.5",
     "deepeval>=3",
     "bm25s>=0.2",
     "huggingface-hub>=0.26",
     "pyarrow>=18",
-    "openai>=1",
+    "openai>=3.72.0",
 ]
 
 [dependency-groups]
 dev = [
     "deptry>=0.23",
-    "hypothesis>=6.120",
-    "mypy>=1.13",
+    "hypothesis>=6.177.1",
+    "mypy>=2.5.0",
     "pip-audit>=2.9",
     "pip-licenses>=5",
     "poethepoet>=0.34",
