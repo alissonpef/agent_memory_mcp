@@ -123,7 +123,7 @@ def _probe(binary: Path, args: list[str], input_text: str = "") -> str:
         encoding="utf-8",
         errors="replace",
         timeout=12,
-        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         check=True,
     )
     return result.stdout

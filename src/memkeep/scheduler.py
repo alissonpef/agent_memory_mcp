@@ -296,7 +296,7 @@ class Scheduler:
                 errors="replace",
                 capture_output=True,
                 timeout=TASK_TIMEOUT_S,
-                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             return f"Execution failed: {type(exc).__name__}.", "failed"

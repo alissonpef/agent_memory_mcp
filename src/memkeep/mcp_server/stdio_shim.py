@@ -13,7 +13,6 @@ named neither ``repo`` nor ``cwd``. Nothing here prints to stdout: stdout is the
 from __future__ import annotations
 
 import logging
-import os
 import subprocess
 import sys
 import time
@@ -265,8 +264,11 @@ def spawn_daemon(argv: list[str], log_path: Path) -> subprocess.Popen[bytes]:
         "close_fds": True,
     }
     cmd = [sys.executable, "-m", "memkeep", *argv]
-    if os.name != "nt":
-        return subprocess.Popen(cmd, start_new_session=True, **kwargs)  # noqa: S603  # fixed sys.executable -m memkeep
+    if sys.platform != "win32":
+        return cast(
+            "subprocess.Popen[bytes]",
+            subprocess.Popen(cmd, start_new_session=True, **kwargs),  # noqa: S603  # fixed sys.executable -m memkeep
+        )
     flags = (
         subprocess.CREATE_NEW_PROCESS_GROUP
         | subprocess.DETACHED_PROCESS
@@ -274,13 +276,19 @@ def spawn_daemon(argv: list[str], log_path: Path) -> subprocess.Popen[bytes]:
     )
     try:
         # Leave the client's Job Object (if it allows it) so the daemon outlives this shim.
-        return subprocess.Popen(  # noqa: S603  # fixed sys.executable -m memkeep
-            cmd, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **kwargs
+        return cast(
+            "subprocess.Popen[bytes]",
+            subprocess.Popen(  # noqa: S603  # fixed sys.executable -m memkeep
+                cmd, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **kwargs
+            ),
         )
     except OSError:
         # The job forbids breakaway (e.g. KILL_ON_JOB_CLOSE without BREAKAWAY_OK): the daemon then
         # lives as long as the client keeps this shim; the next shim starts it again (D-028).
-        return subprocess.Popen(cmd, creationflags=flags, **kwargs)  # noqa: S603  # fixed sys.executable -m memkeep
+        return cast(
+            "subprocess.Popen[bytes]",
+            subprocess.Popen(cmd, creationflags=flags, **kwargs),  # noqa: S603  # fixed sys.executable -m memkeep
+        )
 
 
 def wait_for(probe: Callable[[], bool], timeout_s: float) -> bool:
