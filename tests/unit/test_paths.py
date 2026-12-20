@@ -27,7 +27,8 @@ from memkeep.paths import (
         ("C:", "c:/"),
     ],
 )
-def test_normalize_windows_paths(raw: str, expected: str) -> None:
+def test_normalize_windows_paths(monkeypatch: pytest.MonkeyPatch, raw: str, expected: str) -> None:
+    monkeypatch.setattr("memkeep.paths.sys.platform", "win32")
     assert normalize_path(raw) == expected
 
 
