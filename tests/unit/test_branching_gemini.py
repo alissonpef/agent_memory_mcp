@@ -126,12 +126,12 @@ def test_set_messages_replaces_history(tmp_path: Path) -> None:
         [
             HEADER,
             _msg("m1", "user", "a"),
-            {"$set": {"messages": [_msg("m9", "user", "z")], "summary": "Título"}},
+            {"$set": {"messages": [_msg("m9", "user", "z")], "summary": "Title"}},
         ],
     )
     b = _parse(src)
     assert {m.native_id: m.is_active_branch for m in b.messages} == {"m1": False, "m9": True}
-    assert b.sessions[0].title == "Título"
+    assert b.sessions[0].title == "Title"
 
 
 def test_legacy_json_root(tmp_path: Path) -> None:

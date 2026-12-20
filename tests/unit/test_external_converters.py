@@ -6,6 +6,7 @@ import json
 from importlib import import_module
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -169,9 +170,12 @@ def test_eval_corpus_can_ingest_distractors(tmp_path: Path) -> None:
         tmp_path / "b",
         CorpusOptions(seed_decisions=False, distractors=tmp_path / "noise" / "homes"),
     )
+
+    def _msg_count(corpus: Any) -> Any:
+        return corpus.services.db.scalar("SELECT COUNT(*) FROM messages")
+
     try:
-        n = lambda c: c.services.db.scalar("SELECT COUNT(*) FROM messages")  # noqa: E731
-        assert n(noisy) == n(plain) + 2
+        assert _msg_count(noisy) == _msg_count(plain) + 2
     finally:
         plain.close()
         noisy.close()

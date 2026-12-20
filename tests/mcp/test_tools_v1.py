@@ -110,7 +110,7 @@ def test_list_decisions_filters_by_status_and_topic(seeded: Services) -> None:
         assert await ids(status="superseded", topic="vector-store") == ["D-acme-001"]
         both = await ids(status="all", topic="vector-store")
         assert set(both) == {"D-acme-001", "D-acme-003"}
-        assert await ids(topic="nao-existe") == []
+        assert await ids(topic="nonexistent") == []
 
     run_with(seeded, body)
 

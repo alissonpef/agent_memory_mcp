@@ -100,7 +100,7 @@ def test_api_with_token_returns_contracts(client: TestClient, token: str) -> Non
     )
     assert h.status_code == 200 and h.json()["markdown"].startswith("# Handoff — acme-billing@main")
     missing = client.get(
-        "/api/search", params={"query": "ab", "repo": "nao-existe"}, headers=auth(token)
+        "/api/search", params={"query": "ab", "repo": "nonexistent"}, headers=auth(token)
     )
     assert missing.status_code == 404 and missing.json()["code"] == "REPO_NOT_FOUND"
     bad = client.get("/api/search", params={"query": "a"}, headers=auth(token))

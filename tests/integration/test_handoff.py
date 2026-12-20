@@ -162,7 +162,7 @@ def test_handoff_failed_commands_first(backend: LocalBackend) -> None:
 
 def test_handoff_unknown_repo_errors(backend: LocalBackend) -> None:
     with pytest.raises(MemkeepToolError) as err:
-        backend.handoff(HandoffInput(repo="nao-existe"))
+        backend.handoff(HandoffInput(repo="nonexistent"))
     assert err.value.code == "REPO_NOT_FOUND"
 
 

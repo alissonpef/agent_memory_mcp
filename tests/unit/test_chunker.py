@@ -12,7 +12,7 @@ SESSION = {
     "agent": "codex",
     "repo_id": "git:1",
     "git_branch": "main",
-    "title": "Sessão",
+    "title": "Session",
     "is_sidechain": 0,
 }
 
@@ -105,9 +105,9 @@ def test_one_chunk_per_turn_with_tool_summaries() -> None:
 
 
 def test_thinking_indexed_only_when_enabled() -> None:
-    rows = [_row(1, "user", "text", "q"), _row(2, "assistant", "thinking", "raciocínio")]
+    rows = [_row(1, "user", "text", "q"), _row(2, "assistant", "thinking", "reasoning")]
     assert (
-        "thinking: raciocínio"
+        "thinking: reasoning"
         in build_chunks(SESSION, rows, max_tokens=450, index_thinking=True)[0]["text"]
     )
 

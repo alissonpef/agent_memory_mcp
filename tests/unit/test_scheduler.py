@@ -116,7 +116,7 @@ def test_worker_runs_due_task_once(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         "native_session_id": "n1",
         "agent": "codex",
         "cwd": str(tmp_path),
-        "title": "Sessão",
+        "title": "Session",
         "root_path": str(tmp_path),
     }
     services = SimpleNamespace(
@@ -155,7 +155,7 @@ def test_agent_command_uses_native_conversation(
         data_dir=tmp_path, redactor=SimpleNamespace(redact=lambda text: SimpleNamespace(text=text))
     )
     monkeypatch.setattr("memkeep.scheduler.find_agent_executable", lambda _: Path("agent.exe"))
-    run = Mock(return_value=SimpleNamespace(returncode=1, stdout="", stderr="indisponível"))
+    run = Mock(return_value=SimpleNamespace(returncode=1, stdout="", stderr="unavailable"))
     monkeypatch.setattr("memkeep.scheduler.subprocess.run", run)
     scheduler = Scheduler(services)
     scheduler.execute(

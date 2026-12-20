@@ -140,9 +140,7 @@ def test_stdio_degraded_mode(offline_index: Path) -> None:
             assert status.structured_content["daemon"] == "degraded"
             h = await client.call_tool("get_handoff", {"repo": "acme-billing", "branch": "main"})
             assert h.is_error is False and h.structured_content["degraded"] is True
-            w = await client.call_tool(
-                "remember", {"text": "não pode gravar", "repo": "acme-billing"}
-            )
+            w = await client.call_tool("remember", {"text": "cannot write", "repo": "acme-billing"})
             assert w.is_error is True
             payload = parse_tool_error(w.content[0].text)  # type: ignore[union-attr]
             assert payload is not None and payload["code"] == "DAEMON_UNAVAILABLE"
