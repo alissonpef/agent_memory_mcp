@@ -19,7 +19,7 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 import httpx
 from pydantic import BaseModel
@@ -28,7 +28,7 @@ from memkeep.backend import LocalBackend
 from memkeep.config import Settings
 from memkeep.daemon import DB_FILE, build_services, read_state
 from memkeep.logging_setup import configure_logging
-from memkeep.mcp_server.tools import build_server
+from memkeep.mcp_server.tools import Backend, build_server
 from memkeep.models.decisions_api import (
     ConsolidateOutput,
     DecisionHistoryInput,
@@ -198,41 +198,41 @@ class FailoverBackend:
             self._fallback = self._fallback_factory()
         return self._fallback
 
-    def _run(self, name: str, *args: Any) -> Any:
+    def _run(self, call: Callable[[Backend], M]) -> M:
         if self.primary is not None:
             try:
-                return getattr(self.primary, name)(*args)
+                return call(self.primary)
             except ConnectionError:
                 log.warning("daemon unreachable; switching to degraded read-only mode")
                 self.primary = None
-        return getattr(self._degraded(), name)(*args)
+        return call(cast(Backend, self._degraded()))
 
     def search(self, req: SearchMemoryInput) -> SearchResponse:
-        return self._run("search", req)  # type: ignore[no-any-return]
+        return self._run(lambda b: b.search(req))
 
     def handoff(self, req: HandoffInput) -> Handoff:
-        return self._run("handoff", req)  # type: ignore[no-any-return]
+        return self._run(lambda b: b.handoff(req))
 
     def list_sessions(self, req: ListSessionsInput) -> ListSessionsOutput:
-        return self._run("list_sessions", req)  # type: ignore[no-any-return]
+        return self._run(lambda b: b.list_sessions(req))
 
     def session_context(self, req: SessionContextInput) -> SessionContextOutput:
-        return self._run("session_context", req)  # type: ignore[no-any-return]
+        return self._run(lambda b: b.session_context(req))
 
     def status(self) -> MemoryStatus:
-        return self._run("status")  # type: ignore[no-any-return]
+        return self._run(lambda b: b.status())
 
     def remember(self, inp: RememberInput) -> RememberOutput:
-        return self._run("remember", inp)  # type: ignore[no-any-return]
+        return self._run(lambda b: b.remember(inp))
 
     def list_decisions(self, req: ListDecisionsInput) -> ListDecisionsOutput:
-        return self._run("list_decisions", req)  # type: ignore[no-any-return]
+        return self._run(lambda b: b.list_decisions(req))
 
     def decision_history(self, req: DecisionHistoryInput) -> DecisionHistoryOutput:
-        return self._run("decision_history", req)  # type: ignore[no-any-return]
+        return self._run(lambda b: b.decision_history(req))
 
     def review_decision(self, inp: ReviewDecisionInput) -> ReviewDecisionOutput:
-        return self._run("review_decision", inp)  # type: ignore[no-any-return]
+        return self._run(lambda b: b.review_decision(inp))
 
 
 class _Unavailable:
